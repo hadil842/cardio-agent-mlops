@@ -1,0 +1,88 @@
+{
+  "decision_tree": {
+    "accuracy": 0.7887323943661971,
+    "precision_abnormal": 0.5245901639344263,
+    "recall_abnormal": 0.7441860465116279,
+    "f1_abnormal": 0.6153846153846154,
+    "confusion_matrix": [
+      [
+        352,
+        87
+      ],
+      [
+        33,
+        96
+      ]
+    ],
+    "classification_report": {
+      "normal": {
+        "precision": 0.9142857142857143,
+        "recall": 0.8018223234624146,
+        "f1-score": 0.8543689320388349,
+        "support": 439.0
+      },
+      "abnormal": {
+        "precision": 0.5245901639344263,
+        "recall": 0.7441860465116279,
+        "f1-score": 0.6153846153846154,
+        "support": 129.0
+      },
+      "accuracy": 0.7887323943661971,
+      "macro avg": {
+        "precision": 0.7194379391100703,
+        "recall": 0.7730041849870213,
+        "f1-score": 0.7348767737117252,
+        "support": 568.0
+      },
+      "weighted avg": {
+        "precision": 0.8257809149981858,
+        "recall": 0.7887323943661971,
+        "f1-score": 0.8000925643479999,
+        "support": 568.0
+      }
+    }
+  },
+  "svm": {
+    "accuracy": 0.8151408450704225,
+    "precision_abnormal": 0.5545454545454546,
+    "recall_abnormal": 0.9457364341085271,
+    "f1_abnormal": 0.6991404011461319,
+    "confusion_matrix": [
+      [
+        341,
+        98
+      ],
+      [
+        7,
+        122
+      ]
+    ],
+    "classification_report": {
+      "normal": {
+        "precision": 0.9798850574712644,
+        "recall": 0.7767653758542141,
+        "f1-score": 0.866581956797967,
+        "support": 439.0
+      },
+      "abnormal": {
+        "precision": 0.5545454545454546,
+        "recall": 0.9457364341085271,
+        "f1-score": 0.6991404011461319,
+        "support": 129.0
+      },
+      "accuracy": 0.8151408450704225,
+      "macro avg": {
+        "precision": 0.7672152560083595,
+        "recall": 0.8612509049813706,
+        "f1-score": 0.7828611789720494,
+        "support": 568.0
+      },
+      "weighted avg": {
+        "precision": 0.8832850420180435,
+        "recall": 0.8151408450704225,
+        "f1-score": 0.8285538570108425,
+        "support": 568.0
+      }
+    }
+  }
+}
