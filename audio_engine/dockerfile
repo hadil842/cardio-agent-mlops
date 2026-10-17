@@ -14,8 +14,8 @@ COPY main.py .
 
 COPY preprocessing ./preprocessing
 COPY inference ./inference
-COPY benchmark ./benchmark
-COPY mlflow ./mlflow
+COPY tracking ./tracking
+COPY mlruns ./mlruns
 COPY models ./models
 
 EXPOSE 8001
