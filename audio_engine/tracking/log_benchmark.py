@@ -44,6 +44,8 @@ def main():
     # Store tracking data locally in the project directory.
     tracking_db = ROOT / "mlflow.db"
     mlflow.set_tracking_uri(f"sqlite:///{tracking_db.as_posix()}")
+    
+
     mlflow.set_experiment("PCG Model Benchmark")
 
     for _, row in df.iterrows():
