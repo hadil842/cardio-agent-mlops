@@ -2,7 +2,6 @@
 from pathlib import Path
 import json
 
-import joblib
 import librosa
 import numpy as np
 import pandas as pd
@@ -19,7 +18,8 @@ from sklearn.metrics import (
     confusion_matrix,
     classification_report,
 )
-
+from skl2onnx import convert_sklearn
+from skl2onnx.common.data_types import FloatTensorType
 # --------------------------------------------------
 # 1. Paths and configuration
 # --------------------------------------------------
@@ -75,6 +75,42 @@ def extract_features(filename):
 # 3. Load a split and extract its features
 # --------------------------------------------------
 
+def resolve_audio_path(filename_value, label):
+    raw_path = str(filename_value).strip().replace("\\", "/")
+    candidates = []
+
+    if raw_path:
+        candidates.append(Path(raw_path))
+
+    # Handle historical Windows-style paths created on another machine
+    for marker in (
+        "audio_engine/data/ourdataset/",
+        "data/ourdataset/",
+        "ourdataset/",
+    ):
+        idx = raw_path.lower().find(marker.lower())
+        if idx != -1:
+            suffix = raw_path[idx + len(marker):]
+            candidates.append(PROJECT_DIR / "data" / "ourdataset" / suffix)
+            candidates.append(PROJECT_DIR / "data" / suffix)
+
+    basename = Path(raw_path).name
+    if basename:
+        for split_name in ("train", "validation", "test"):
+            candidates.append(
+                PROJECT_DIR / "data" / "ourdataset" / split_name / label / basename
+            )
+            candidates.append(
+                PROJECT_DIR / "data" / "ourdataset" / split_name / basename
+            )
+
+    for candidate in candidates:
+        if candidate.exists() and candidate.is_file():
+            return candidate
+
+    return Path(raw_path)
+
+
 def load_split(filename):
     csv_path = SPLITS_DIR / filename
     df = pd.read_csv(csv_path)
@@ -83,8 +119,9 @@ def load_split(filename):
     y = []
 
     for index, row in df.iterrows():
-        audio_path = Path(row["filename"])
+        raw_path = row["filename"]
         label = str(row["label"]).strip().lower()
+        audio_path = resolve_audio_path(raw_path, label)
 
         if not audio_path.is_file():
             raise FileNotFoundError(
@@ -224,8 +261,21 @@ def main():
             name, model, X_val, y_val
         )
 
-        model_path = OUTPUT_DIR / f"{name}.joblib"
-        joblib.dump(model, model_path)
+        model_path = OUTPUT_DIR / f"{name}.onnx"
+        initial_type = [("input", FloatTensorType([None, X_train.shape[1]]))]
+        classifier = model.steps[-1][1] if isinstance(model, Pipeline) else model
+        onnx_model = convert_sklearn(
+            model,
+            initial_types=initial_type,
+            options={id(classifier): {"zipmap": False}},
+        )
+        metadata = onnx_model.metadata_props.add()
+        metadata.key = "class_labels"
+        metadata.value = json.dumps([str(label) for label in model.classes_])
+
+        with open(model_path, "wb") as f:
+            f.write(onnx_model.SerializeToString())
+
 
         print(f"Model saved to: {model_path}")
 

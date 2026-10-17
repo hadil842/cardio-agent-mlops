@@ -11,6 +11,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
 from torchvision import models
+import onnxruntime as ort
 from sklearn.metrics import (
     accuracy_score,
     precision_score,
@@ -49,11 +50,46 @@ DEVICE = torch.device("cpu")
 # --------------------------------------------------
 # 2. Dataset: audio to log-mel spectrogram
 # --------------------------------------------------
+def resolve_audio_path(filename_value, label):
+    raw_path = str(filename_value).strip().replace("\\", "/")
+    candidates = []
+
+    if raw_path:
+        candidates.append(Path(raw_path))
+
+    # Handle historical Windows-style paths created on another machine
+    for marker in (
+        "audio_engine/data/ourdataset/",
+        "data/ourdataset/",
+        "ourdataset/",
+    ):
+        idx = raw_path.lower().find(marker.lower())
+        if idx != -1:
+            suffix = raw_path[idx + len(marker):]
+            candidates.append(PROJECT_DIR / "data" / "ourdataset" / suffix)
+            candidates.append(PROJECT_DIR / "data" / suffix)
+
+    basename = Path(raw_path).name
+    if basename:
+        for split_name in ("train", "validation", "test"):
+            candidates.append(
+                PROJECT_DIR / "data" / "ourdataset" / split_name / label / basename
+            )
+            candidates.append(
+                PROJECT_DIR / "data" / "ourdataset" / split_name / basename
+            )
+
+    for candidate in candidates:
+        if candidate.exists() and candidate.is_file():
+            return candidate
+
+    return Path(raw_path)
 
 class PCGDataset(Dataset):
     def __init__(self, csv_file):
+        
         self.data = pd.read_csv(csv_file)
-
+        
         required = {"filename", "label"}
         if not required.issubset(self.data.columns):
             raise ValueError(
@@ -72,8 +108,9 @@ class PCGDataset(Dataset):
             raise ValueError(f"No recordings found in {csv_file}")
 
         missing = [
-            path for path in self.data["filename"]
-            if not Path(path).is_file()
+            resolve_audio_path(row["filename"], row["label"])
+            for _, row in self.data.iterrows()
+            if not resolve_audio_path(row["filename"], row["label"]).is_file()
         ]
         if missing:
             raise FileNotFoundError(
@@ -85,7 +122,7 @@ class PCGDataset(Dataset):
 
     def __getitem__(self, index):
         row = self.data.iloc[index]
-        audio_path = str(row["filename"])
+        audio_path = resolve_audio_path(row["filename"], row["label"])
         label = LABEL_TO_ID[row["label"]]
 
         audio, _ = librosa.load(
@@ -371,8 +408,37 @@ def train_model(name, model, train_loader, val_loader):
 
     model.load_state_dict(best_state)
 
-    model_path = OUTPUT_DIR / f"{name}.pth"
-    torch.save(model.state_dict(), model_path)
+    model_path = OUTPUT_DIR / f"{name}.onnx"
+    model.eval()
+    example_input, _ = next(iter(val_loader))
+    example_input = example_input[:1].to(DEVICE)
+
+    torch.onnx.export(
+        model,
+        example_input,
+        model_path,
+        input_names=["input"],
+        output_names=["logits"],
+        dynamic_axes={
+            "input": {0: "batch_size"},
+            "logits": {0: "batch_size"},
+        },
+        opset_version=17,
+        dynamo=False,
+    )
+
+    session = ort.InferenceSession(
+        str(model_path),
+        providers=["CPUExecutionProvider"],
+    )
+    onnx_logits = session.run(
+        ["logits"],
+        {"input": example_input.cpu().numpy()},
+    )[0]
+    with torch.inference_mode():
+        torch_logits = model(example_input).cpu().numpy()
+    if not np.allclose(torch_logits, onnx_logits, rtol=1e-3, atol=1e-5):
+        raise RuntimeError(f"ONNX output mismatch for {name}")
 
     metrics_path = OUTPUT_DIR / f"{name}_metrics.json"
     with metrics_path.open("w", encoding="utf-8") as f:
@@ -425,7 +491,9 @@ def main():
     print(f"Epochs per model: {EPOCHS}")
 
     models_to_train = [
-    ("transformer_cnn", TransformerCNN()),
+        ("custom_cnn", CustomCNN()),
+        ("resnet18", ResNetPCG()),
+        ("transformer_cnn", TransformerCNN()),
     ]
 
     for name, model in models_to_train:
@@ -435,7 +503,7 @@ def main():
 
         train_model(name, model, train_loader, val_loader)
 
-    print("\nAll three deep-learning models have been trained.")
+    print("\nAll deep-learning models have been trained and exported to ONNX.")
 
 
 if __name__ == "__main__":

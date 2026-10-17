@@ -6,7 +6,7 @@ import tempfile
 import os
 import logging
 
-from inference import predict_audio, MODEL_NAME
+from audio_engine.inference.inference import predict_audio, MODEL_NAME
 
 from preprocessing.audio import preprocess_audio
 

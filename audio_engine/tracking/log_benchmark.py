@@ -12,11 +12,11 @@ MODELS_DIR = ROOT / "models"
 BENCHMARK_FILE = REPORTS_DIR / "model_comparison.csv"
 
 MODEL_FILES = {
-    "svm": MODELS_DIR / "classical" / "svm.joblib",
-    "decision_tree": MODELS_DIR / "classical" / "decision_tree.joblib",
-    "resnet18": MODELS_DIR / "deep" / "resnet18.pth",
-    "custom_cnn": MODELS_DIR / "deep" / "custom_cnn.pth",
-    "transformer_cnn": MODELS_DIR / "deep" / "transformer_cnn.pth",
+    "svm": MODELS_DIR / "classical" / "svm.onnx",
+    "decision_tree": MODELS_DIR / "classical" / "decision_tree.onnx",
+    "resnet18": MODELS_DIR / "deep" / "resnet18.onnx",
+    "custom_cnn": MODELS_DIR / "deep" / "custom_cnn.onnx",
+    "transformer_cnn": MODELS_DIR / "deep" / "transformer_cnn.onnx",
 }
 
 def main():

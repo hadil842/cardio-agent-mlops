@@ -2,36 +2,36 @@
   {
     "epoch": 1,
     "train": {
-      "loss": 0.5154245644132537,
-      "accuracy": 0.7677492447129909,
-      "precision_abnormal": 0.3469387755102041,
-      "recall_abnormal": 0.028333333333333332,
-      "f1_abnormal": 0.05238828967642527,
+      "loss": 0.5114081795257024,
+      "accuracy": 0.7666163141993958,
+      "precision_abnormal": 0.35,
+      "recall_abnormal": 0.035,
+      "f1_abnormal": 0.06363636363636363,
       "confusion_matrix": [
         [
-          2016,
-          32
+          2009,
+          39
         ],
         [
-          583,
-          17
+          579,
+          21
         ]
       ]
     },
     "validation": {
-      "loss": 0.5745203979838063,
-      "accuracy": 0.7552816901408451,
-      "precision_abnormal": 0.4074074074074074,
-      "recall_abnormal": 0.17054263565891473,
-      "f1_abnormal": 0.24043715846994534,
+      "loss": 0.47751869119598833,
+      "accuracy": 0.772887323943662,
+      "precision_abnormal": 0.0,
+      "recall_abnormal": 0.0,
+      "f1_abnormal": 0.0,
       "confusion_matrix": [
         [
-          407,
-          32
+          439,
+          0
         ],
         [
-          107,
-          22
+          129,
+          0
         ]
       ]
     }
@@ -39,36 +39,36 @@
   {
     "epoch": 2,
     "train": {
-      "loss": 0.49075994813910423,
-      "accuracy": 0.7696374622356495,
-      "precision_abnormal": 0.45,
-      "recall_abnormal": 0.075,
-      "f1_abnormal": 0.12857142857142856,
+      "loss": 0.4855992974561507,
+      "accuracy": 0.7700151057401813,
+      "precision_abnormal": 0.45161290322580644,
+      "recall_abnormal": 0.07,
+      "f1_abnormal": 0.12121212121212122,
       "confusion_matrix": [
         [
-          1993,
-          55
+          1997,
+          51
         ],
         [
-          555,
-          45
+          558,
+          42
         ]
       ]
     },
     "validation": {
-      "loss": 0.48266287940278857,
-      "accuracy": 0.7746478873239436,
-      "precision_abnormal": 1.0,
-      "recall_abnormal": 0.007751937984496124,
-      "f1_abnormal": 0.015384615384615385,
+      "loss": 0.5056743484882402,
+      "accuracy": 0.7517605633802817,
+      "precision_abnormal": 0.40625,
+      "recall_abnormal": 0.20155038759689922,
+      "f1_abnormal": 0.2694300518134715,
       "confusion_matrix": [
         [
-          439,
-          0
+          401,
+          38
         ],
         [
-          128,
-          1
+          103,
+          26
         ]
       ]
     }
@@ -76,36 +76,36 @@
   {
     "epoch": 3,
     "train": {
-      "loss": 0.47369052431464553,
-      "accuracy": 0.7707703927492447,
-      "precision_abnormal": 0.4768211920529801,
-      "recall_abnormal": 0.12,
-      "f1_abnormal": 0.19174434087882822,
+      "loss": 0.47228930152254883,
+      "accuracy": 0.7647280966767371,
+      "precision_abnormal": 0.423841059602649,
+      "recall_abnormal": 0.10666666666666667,
+      "f1_abnormal": 0.170439414114514,
       "confusion_matrix": [
         [
-          1969,
-          79
+          1961,
+          87
         ],
         [
-          528,
-          72
+          536,
+          64
         ]
       ]
     },
     "validation": {
-      "loss": 0.46563238322629896,
-      "accuracy": 0.7746478873239436,
-      "precision_abnormal": 0.5384615384615384,
-      "recall_abnormal": 0.05426356589147287,
-      "f1_abnormal": 0.09859154929577464,
+      "loss": 0.49261228228643744,
+      "accuracy": 0.7711267605633803,
+      "precision_abnormal": 0.0,
+      "recall_abnormal": 0.0,
+      "f1_abnormal": 0.0,
       "confusion_matrix": [
         [
-          433,
-          6
+          438,
+          1
         ],
         [
-          122,
-          7
+          129,
+          0
         ]
       ]
     }
@@ -113,36 +113,36 @@
   {
     "epoch": 4,
     "train": {
-      "loss": 0.4584330346018886,
-      "accuracy": 0.777190332326284,
-      "precision_abnormal": 0.532051282051282,
-      "recall_abnormal": 0.13833333333333334,
-      "f1_abnormal": 0.21957671957671956,
+      "loss": 0.45670376676402064,
+      "accuracy": 0.773036253776435,
+      "precision_abnormal": 0.4975845410628019,
+      "recall_abnormal": 0.17166666666666666,
+      "f1_abnormal": 0.2552664188351921,
       "confusion_matrix": [
         [
-          1975,
-          73
+          1944,
+          104
         ],
         [
-          517,
-          83
+          497,
+          103
         ]
       ]
     },
     "validation": {
-      "loss": 0.4462250833150367,
-      "accuracy": 0.7887323943661971,
-      "precision_abnormal": 0.6153846153846154,
-      "recall_abnormal": 0.18604651162790697,
-      "f1_abnormal": 0.2857142857142857,
+      "loss": 0.4382914565503597,
+      "accuracy": 0.7746478873239436,
+      "precision_abnormal": 0.5238095238095238,
+      "recall_abnormal": 0.08527131782945736,
+      "f1_abnormal": 0.14666666666666667,
       "confusion_matrix": [
         [
-          424,
-          15
+          429,
+          10
         ],
         [
-          105,
-          24
+          118,
+          11
         ]
       ]
     }
@@ -150,36 +150,36 @@
   {
     "epoch": 5,
     "train": {
-      "loss": 0.43625736390761016,
-      "accuracy": 0.7911631419939577,
-      "precision_abnormal": 0.6008583690987125,
-      "recall_abnormal": 0.23333333333333334,
-      "f1_abnormal": 0.33613445378151263,
+      "loss": 0.44916293244482525,
+      "accuracy": 0.775679758308157,
+      "precision_abnormal": 0.5159574468085106,
+      "recall_abnormal": 0.16166666666666665,
+      "f1_abnormal": 0.24619289340101522,
       "confusion_matrix": [
         [
-          1955,
-          93
+          1957,
+          91
         ],
         [
-          460,
-          140
+          503,
+          97
         ]
       ]
     },
     "validation": {
-      "loss": 0.41787508324208394,
-      "accuracy": 0.8186619718309859,
-      "precision_abnormal": 0.6911764705882353,
-      "recall_abnormal": 0.3643410852713178,
-      "f1_abnormal": 0.47715736040609136,
+      "loss": 0.5411016141641622,
+      "accuracy": 0.7676056338028169,
+      "precision_abnormal": 0.0,
+      "recall_abnormal": 0.0,
+      "f1_abnormal": 0.0,
       "confusion_matrix": [
         [
-          418,
-          21
+          436,
+          3
         ],
         [
-          82,
-          47
+          129,
+          0
         ]
       ]
     }
