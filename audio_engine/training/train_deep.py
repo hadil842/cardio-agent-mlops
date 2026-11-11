@@ -1,15 +1,15 @@
 
 from pathlib import Path
 import json
-import copy
 import random
+import sys
 
 import librosa
 import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset, DataLoader, Subset
 from torchvision import models
 import onnxruntime as ort
 from sklearn.metrics import (
@@ -19,12 +19,20 @@ from sklearn.metrics import (
     f1_score,
     confusion_matrix,
 )
+from sklearn.model_selection import StratifiedKFold, StratifiedGroupKFold
+
+# Allow this script to be run directly from either the repository root or
+# the audio_engine directory.
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+if str(PROJECT_DIR) not in sys.path:
+    sys.path.insert(0, str(PROJECT_DIR))
+
+from preprocessing.waveform_image import waveform_to_image
 
 # --------------------------------------------------
 # 1. Configuration
 # --------------------------------------------------
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
 SPLITS_DIR = PROJECT_DIR / "data" / "splits"
 OUTPUT_DIR = PROJECT_DIR / "models" / "deep"
 
@@ -33,6 +41,7 @@ N_MELS = 64
 IMAGE_SIZE = 128
 BATCH_SIZE = 4
 EPOCHS = 5
+N_FOLDS = 5
 LEARNING_RATE = 0.001
 
 LABEL_TO_ID = {"normal": 0, "abnormal": 1}
@@ -48,7 +57,7 @@ DEVICE = torch.device("cpu")
 
 
 # --------------------------------------------------
-# 2. Dataset: audio to log-mel spectrogram
+# 2. Dataset: audio to model image
 # --------------------------------------------------
 def resolve_audio_path(filename_value, label):
     raw_path = str(filename_value).strip().replace("\\", "/")
@@ -86,9 +95,16 @@ def resolve_audio_path(filename_value, label):
     return Path(raw_path)
 
 class PCGDataset(Dataset):
-    def __init__(self, csv_file):
-        
-        self.data = pd.read_csv(csv_file)
+    def __init__(self, csv_file, image_type="spectrogram"):
+        if image_type not in {"spectrogram", "waveform"}:
+            raise ValueError(f"Unknown image type: {image_type}")
+
+        self.image_type = image_type
+        self.data = (
+            csv_file.copy()
+            if isinstance(csv_file, pd.DataFrame)
+            else pd.read_csv(csv_file)
+        )
         
         required = {"filename", "label"}
         if not required.issubset(self.data.columns):
@@ -139,34 +155,28 @@ class PCGDataset(Dataset):
         if peak > 0:
             audio = audio / peak
 
-        # Compute log-mel spectrogram
-        mel = librosa.feature.melspectrogram(
-            y=audio,
-            sr=SAMPLE_RATE,
-            n_fft=256,
-            hop_length=64,
-            n_mels=N_MELS,
-            fmax=SAMPLE_RATE // 2,
-        )
+        if self.image_type == "waveform":
+            array = waveform_to_image(audio)
+        else:
+            mel = librosa.feature.melspectrogram(
+                y=audio,
+                sr=SAMPLE_RATE,
+                n_fft=256,
+                hop_length=64,
+                n_mels=N_MELS,
+                fmax=SAMPLE_RATE // 2,
+            )
 
-        log_mel = librosa.power_to_db(mel, ref=np.max)
+            log_mel = librosa.power_to_db(mel, ref=np.max)
+            log_mel = np.clip((log_mel + 80.0) / 80.0, 0.0, 1.0)
 
-        # Normalize the spectrogram
-        log_mel = (log_mel + 80.0) / 80.0
-        log_mel = np.clip(log_mel, 0.0, 1.0)
+            from PIL import Image
 
-        # Resize to a fixed 128 x 128 representation
-        from PIL import Image
+            image = Image.fromarray((log_mel * 255).astype(np.uint8))
+            image = image.resize((IMAGE_SIZE, IMAGE_SIZE))
+            array = np.asarray(image, dtype=np.float32)[np.newaxis, :, :] / 255.0
 
-        image = Image.fromarray(
-            (log_mel * 255).astype(np.uint8)
-        )
-        image = image.resize((IMAGE_SIZE, IMAGE_SIZE))
-
-        array = np.asarray(image, dtype=np.float32) / 255.0
-
-        # Shape: channels x height x width
-        tensor = torch.from_numpy(array).unsqueeze(0)
+        tensor = torch.from_numpy(array)
 
         return tensor, torch.tensor(label, dtype=torch.long)
 
@@ -271,7 +281,7 @@ class TransformerCNN(nn.Module):
             nn.MaxPool2d(2),
         )
 
-        # Each frequency column becomes a 32-dimensional token
+        # Each image column becomes a 32-dimensional token
         self.projection = nn.Linear(32, 64)
 
         encoder_layer = nn.TransformerEncoderLayer(
@@ -359,12 +369,26 @@ def run_epoch(model, loader, criterion, optimizer=None):
 
 
 # --------------------------------------------------
-# 7. Train each model and save the best checkpoint
+# 7. Train each fold and save its ONNX model
 # --------------------------------------------------
 
-def train_model(name, model, train_loader, val_loader):
+def train_model(name, model, train_loader, val_loader, train_labels, fold):
     model = model.to(DEVICE)
-    criterion = nn.CrossEntropyLoss()
+    if name in {"custom_cnn", "transformer_cnn"}:
+        counts = train_labels.value_counts()
+        if any(label not in counts for label in LABEL_TO_ID):
+            raise ValueError("Training data must contain both classes.")
+        class_weights = torch.tensor(
+            [
+                len(train_labels) / (len(LABEL_TO_ID) * counts[label])
+                for label in LABEL_TO_ID
+            ],
+            dtype=torch.float32,
+            device=DEVICE,
+        )
+        criterion = nn.CrossEntropyLoss(weight=class_weights)
+    else:
+        criterion = nn.CrossEntropyLoss()
 
     trainable_parameters = [
         p for p in model.parameters() if p.requires_grad
@@ -375,9 +399,8 @@ def train_model(name, model, train_loader, val_loader):
         lr=LEARNING_RATE,
     )
 
-    best_f1 = -1.0
-    best_state = None
     history = []
+    final_val_metrics = None
 
     for epoch in range(1, EPOCHS + 1):
         train_metrics = run_epoch(
@@ -394,6 +417,7 @@ def train_model(name, model, train_loader, val_loader):
             "train": train_metrics,
             "validation": val_metrics,
         })
+        final_val_metrics = val_metrics
 
         print(
             f"{name} | Epoch {epoch}/{EPOCHS} | "
@@ -402,13 +426,10 @@ def train_model(name, model, train_loader, val_loader):
             f"val abnormal F1={val_metrics['f1_abnormal']:.4f}"
         )
 
-        if val_metrics["f1_abnormal"] > best_f1:
-            best_f1 = val_metrics["f1_abnormal"]
-            best_state = copy.deepcopy(model.state_dict())
+    if final_val_metrics is None:
+        raise RuntimeError(f"No training epochs completed for {name}.")
 
-    model.load_state_dict(best_state)
-
-    model_path = OUTPUT_DIR / f"{name}.onnx"
+    model_path = OUTPUT_DIR / f"{name}_fold_{fold}.onnx"
     model.eval()
     example_input, _ = next(iter(val_loader))
     example_input = example_input[:1].to(DEVICE)
@@ -438,16 +459,93 @@ def train_model(name, model, train_loader, val_loader):
     with torch.inference_mode():
         torch_logits = model(example_input).cpu().numpy()
     if not np.allclose(torch_logits, onnx_logits, rtol=1e-3, atol=1e-5):
-        raise RuntimeError(f"ONNX output mismatch for {name}")
-
-    metrics_path = OUTPUT_DIR / f"{name}_metrics.json"
-    with metrics_path.open("w", encoding="utf-8") as f:
-        json.dump(history, f, indent=2)
+        raise RuntimeError(f"ONNX output mismatch for {name}, fold {fold}")
 
     print(f"Saved model: {model_path}")
-    print(f"Saved metrics: {metrics_path}")
 
-    return model
+    return final_val_metrics, history
+
+
+def create_cross_validation_splits(data):
+    required = {"filename", "label"}
+    if not required.issubset(data.columns):
+        raise ValueError(f"Development data must contain columns: {required}")
+    if data.empty:
+        raise ValueError("Development data is empty.")
+    if set(data["label"]) != set(LABEL_TO_ID):
+        raise ValueError(
+            "Development data must contain both normal and abnormal labels."
+        )
+    if data["filename"].duplicated().any():
+        raise ValueError("Development data contains duplicate filenames.")
+
+    labels = data["label"].to_numpy()
+    class_counts = data["label"].value_counts()
+    if class_counts.min() < N_FOLDS:
+        raise ValueError(
+            f"Each class needs at least {N_FOLDS} examples for "
+            f"{N_FOLDS}-fold cross-validation."
+        )
+
+    group_column = next(
+        (
+            column
+            for column in ("patient_id", "group_id")
+            if column in data.columns
+        ),
+        None,
+    )
+    if group_column is not None:
+        if data[group_column].isna().any():
+            raise ValueError(
+                f"Column '{group_column}' contains missing group IDs."
+            )
+        splitter = StratifiedGroupKFold(
+            n_splits=N_FOLDS,
+            shuffle=True,
+            random_state=SEED,
+        )
+        groups = data[group_column].to_numpy()
+        splits = splitter.split(data, labels, groups)
+        print(f"Using grouped stratification by '{group_column}'.")
+    else:
+        splitter = StratifiedKFold(
+            n_splits=N_FOLDS,
+            shuffle=True,
+            random_state=SEED,
+        )
+        splits = splitter.split(data, labels)
+        print(
+            "No patient/group ID found; using stratified recording-level "
+            "folds."
+        )
+
+    splits = list(splits)
+    for fold, (_, val_indices) in enumerate(splits, start=1):
+        fold_labels = set(data.iloc[val_indices]["label"])
+        if fold_labels != set(LABEL_TO_ID):
+            raise ValueError(
+                f"Fold {fold} does not contain both classes. "
+                "For grouped folds, provide more patient groups per class "
+                "or reduce the number of folds."
+            )
+    return splits
+
+
+def summarize_fold_metrics(fold_metrics):
+    metric_names = (
+        "accuracy",
+        "precision_abnormal",
+        "recall_abnormal",
+        "f1_abnormal",
+    )
+    return {
+        metric: {
+            "mean": float(np.mean([fold[metric] for fold in fold_metrics])),
+            "std": float(np.std([fold[metric] for fold in fold_metrics])),
+        }
+        for metric in metric_names
+    }
 
 
 # --------------------------------------------------
@@ -459,51 +557,159 @@ def main():
 
     train_csv = SPLITS_DIR / "train.csv"
     val_csv = SPLITS_DIR / "validation.csv"
+    test_csv = SPLITS_DIR / "test.csv"
 
-    if not train_csv.is_file() or not val_csv.is_file():
+    if not train_csv.is_file() or not val_csv.is_file() or not test_csv.is_file():
         raise FileNotFoundError(
-            "Missing data/splits/train.csv or validation.csv. "
+            "Missing data/splits/train.csv, validation.csv, or test.csv. "
             "Run training/split_data.py first."
         )
 
-    print("Loading datasets...")
-    train_dataset = PCGDataset(train_csv)
-    val_dataset = PCGDataset(val_csv)
-
-    train_loader = DataLoader(
-        train_dataset,
-        batch_size=BATCH_SIZE,
-        shuffle=True,
-        num_workers=0,
+    development_data = pd.concat(
+        [pd.read_csv(train_csv), pd.read_csv(val_csv)],
+        ignore_index=True,
     )
-
-    val_loader = DataLoader(
-        val_dataset,
-        batch_size=BATCH_SIZE,
-        shuffle=False,
-        num_workers=0,
+    development_data["label"] = (
+        development_data["label"].astype(str).str.strip().str.lower()
     )
+    test_data = pd.read_csv(test_csv)
+    development_files = set(
+        development_data["filename"]
+        .astype(str)
+        .str.strip()
+        .str.replace("\\", "/", regex=False)
+        .str.casefold()
+    )
+    test_files = set(
+        test_data["filename"]
+        .astype(str)
+        .str.strip()
+        .str.replace("\\", "/", regex=False)
+        .str.casefold()
+    )
+    overlap = development_files.intersection(test_files)
+    if overlap:
+        raise ValueError(
+            "The development data and held-out test data contain "
+            f"{len(overlap)} overlapping filenames."
+        )
+    group_column = next(
+        (
+            column
+            for column in ("patient_id", "group_id")
+            if column in development_data.columns
+        ),
+        None,
+    )
+    if group_column is not None:
+        if group_column not in test_data.columns:
+            raise ValueError(
+                f"'{group_column}' must also be present in test.csv to "
+                "verify patient-level separation."
+            )
+        shared_groups = set(development_data[group_column]).intersection(
+            test_data[group_column]
+        )
+        if shared_groups:
+            raise ValueError(
+                "The development and test sets share "
+                f"{len(shared_groups)} values in '{group_column}'. "
+                "Regenerate the splits by patient before training."
+            )
 
-    print(f"Training recordings: {len(train_dataset)}")
-    print(f"Validation recordings: {len(val_dataset)}")
+    print("Loading development dataset...")
+    fold_splits = create_cross_validation_splits(development_data)
     print(f"Device: {DEVICE}")
     print(f"Batch size: {BATCH_SIZE}")
     print(f"Epochs per model: {EPOCHS}")
+    print(f"Cross-validation folds: {N_FOLDS}")
 
-    models_to_train = [
-        ("custom_cnn", CustomCNN()),
-        ("resnet18", ResNetPCG()),
-        ("transformer_cnn", TransformerCNN()),
-    ]
+    model_factories = {
+        "custom_cnn": (CustomCNN, "waveform"),
+        "resnet18": (ResNetPCG, "spectrogram"),
+        "transformer_cnn": (TransformerCNN, "waveform"),
+    }
+    all_results = {}
 
-    for name, model in models_to_train:
+    for name, (model_factory, image_type) in model_factories.items():
         print(f"\n{'=' * 50}")
-        print(f"Training {name}")
+        print(f"Cross-validating {name}")
         print(f"{'=' * 50}")
 
-        train_model(name, model, train_loader, val_loader)
+        dataset = PCGDataset(development_data, image_type=image_type)
+        fold_results = []
 
-    print("\nAll deep-learning models have been trained and exported to ONNX.")
+        for fold, (train_indices, val_indices) in enumerate(fold_splits, start=1):
+            print(f"\n{name} | Fold {fold}/{N_FOLDS}")
+            train_subset = Subset(dataset, train_indices.tolist())
+            val_subset = Subset(dataset, val_indices.tolist())
+            train_loader = DataLoader(
+                train_subset,
+                batch_size=BATCH_SIZE,
+                shuffle=True,
+                num_workers=0,
+            )
+            val_loader = DataLoader(
+                val_subset,
+                batch_size=BATCH_SIZE,
+                shuffle=False,
+                num_workers=0,
+            )
+
+            fold_train_labels = development_data.iloc[train_indices]["label"]
+            torch.manual_seed(SEED + fold)
+            np.random.seed(SEED + fold)
+            random.seed(SEED + fold)
+            model = model_factory()
+            val_metrics, history = train_model(
+                name,
+                model,
+                train_loader,
+                val_loader,
+                train_labels=fold_train_labels,
+                fold=fold,
+            )
+            fold_results.append({
+                "fold": fold,
+                "validation": val_metrics,
+                "history": history,
+            })
+
+        all_results[name] = {
+            "folds": fold_results,
+            "summary": summarize_fold_metrics(
+                [result["validation"] for result in fold_results]
+            ),
+        }
+
+    metrics_path = OUTPUT_DIR / "cross_validation_metrics.json"
+    with metrics_path.open("w", encoding="utf-8") as file:
+        json.dump(
+            {
+                "n_folds": N_FOLDS,
+                "seed": SEED,
+                "test_set_used_for_training_or_selection": False,
+                "models": all_results,
+            },
+            file,
+            indent=2,
+        )
+
+    summary_rows = []
+    for name, results in all_results.items():
+        row = {"model": name}
+        for metric, values in results["summary"].items():
+            row[f"{metric}_mean"] = values["mean"]
+            row[f"{metric}_std"] = values["std"]
+        summary_rows.append(row)
+
+    summary_path = OUTPUT_DIR / "cross_validation_summary.csv"
+    summary = pd.DataFrame(summary_rows)
+    summary.to_csv(summary_path, index=False)
+    print(f"\nSaved fold metrics: {metrics_path}")
+    print(f"Saved cross-validation summary: {summary_path}")
+    print(summary.to_string(index=False))
+    print("\nCross-validation training completed.")
 
 
 if __name__ == "__main__":

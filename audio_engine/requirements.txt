@@ -13,6 +13,7 @@ onnxruntime
 skl2onnx
 onnx
 mlflow
+sqlalchemy>=2.0.38,<2.1
 joblib
 scikit-image
 torch
