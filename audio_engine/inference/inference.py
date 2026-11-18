@@ -8,11 +8,16 @@ import numpy as np
 from PIL import Image
 import onnxruntime as ort
 
+if __package__ == "audio_engine.inference":
+    from ..preprocessing.waveform_image import waveform_to_image
+else:
+    from preprocessing.waveform_image import waveform_to_image
+
 # --------------------------------------------------
 # Configuration
 # --------------------------------------------------
 
-PROJECT_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = Path(__file__).resolve().parent.parent
 CLASSICAL_DIR = PROJECT_DIR / "models" / "classical"
 DEEP_DIR = PROJECT_DIR / "models" / "deep"
 
@@ -20,6 +25,7 @@ SAMPLE_RATE = 2000
 N_MFCC = 13
 N_MELS = 64
 IMAGE_SIZE = 128
+N_FOLDS = 5
 
 AVAILABLE_MODELS = {
     "decision_tree",
@@ -42,12 +48,29 @@ if MODEL_NAME not in AVAILABLE_MODELS:
 # Load the selected model once
 # --------------------------------------------------
 
-def load_selected_model():
+def load_selected_models():
     model_dir = (
         CLASSICAL_DIR
         if MODEL_NAME in {"decision_tree", "svm"}
         else DEEP_DIR
     )
+
+    if MODEL_NAME not in {"decision_tree", "svm"}:
+        fold_paths = sorted(model_dir.glob(f"{MODEL_NAME}_fold_*.onnx"))
+        if fold_paths:
+            if len(fold_paths) != N_FOLDS:
+                raise FileNotFoundError(
+                    f"Expected {N_FOLDS} fold models for {MODEL_NAME}, "
+                    f"found {len(fold_paths)}."
+                )
+            return [
+                ort.InferenceSession(
+                    str(path),
+                    providers=["CPUExecutionProvider"],
+                )
+                for path in fold_paths
+            ]
+
     path = model_dir / f"{MODEL_NAME}.onnx"
 
     if not path.is_file():
@@ -55,13 +78,15 @@ def load_selected_model():
             f"Model file not found: {path}"
         )
 
-    return ort.InferenceSession(
-        str(path),
-        providers=["CPUExecutionProvider"],
-    )
+    return [
+        ort.InferenceSession(
+            str(path),
+            providers=["CPUExecutionProvider"],
+        )
+    ]
 
 
-model = load_selected_model()
+models = load_selected_models()
 
 
 # --------------------------------------------------
@@ -133,9 +158,9 @@ def _decode_onnx_label(value):
     return str(value)
 
 
-def _predict_with_onnx(inputs):
-    input_name = model.get_inputs()[0].name
-    outputs = model.run(None, {input_name: inputs})
+def _predict_with_onnx(session, inputs):
+    input_name = session.get_inputs()[0].name
+    outputs = session.run(None, {input_name: inputs})
     prediction = _decode_onnx_label(np.asarray(outputs[0]).reshape(-1)[0])
     result = {"prediction": prediction}
 
@@ -146,13 +171,13 @@ def _predict_with_onnx(inputs):
                 _decode_onnx_label(label): round(float(score), 4)
                 for label, score in raw_scores[0].items()
             }
-            output_name = model.get_outputs()[1].name.lower()
+            output_name = session.get_outputs()[1].name.lower()
             score_type = "probability"
         else:
             scores = np.asarray(raw_scores)
             if scores.ndim > 1:
                 scores = scores[0]
-            metadata = model.get_modelmeta().custom_metadata_map
+            metadata = session.get_modelmeta().custom_metadata_map
             labels = json.loads(metadata.get("class_labels", '["normal", "abnormal"]'))
             if len(labels) != scores.size:
                 return result
@@ -160,7 +185,7 @@ def _predict_with_onnx(inputs):
                 str(label): round(float(score), 4)
                 for label, score in zip(labels, scores)
             }
-            output_name = model.get_outputs()[1].name.lower()
+            output_name = session.get_outputs()[1].name.lower()
             score_type = "probability" if "prob" in output_name else "model_score"
 
         result["class_scores"] = class_scores
@@ -179,7 +204,7 @@ def predict_audio(audio_path):
 
     if MODEL_NAME in {"decision_tree", "svm"}:
         features = extract_mfcc(audio).reshape(1, -1)
-        onnx_result = _predict_with_onnx(features)
+        onnx_result = _predict_with_onnx(models[0], features)
         result = {
             **onnx_result,
             "model": MODEL_NAME,
@@ -188,13 +213,21 @@ def predict_audio(audio_path):
         }
         return result
 
-    inputs = extract_spectrogram(audio)
-    logits = model.run(
-        [model.get_outputs()[0].name],
-        {model.get_inputs()[0].name: inputs},
-    )[0][0]
-    logits = logits - np.max(logits)
-    probabilities = np.exp(logits) / np.sum(np.exp(logits))
+    if MODEL_NAME in {"custom_cnn", "transformer_cnn"}:
+        inputs = waveform_to_image(audio)[np.newaxis, :, :, :].astype(np.float32)
+    else:
+        inputs = extract_spectrogram(audio)
+    fold_probabilities = []
+    for session in models:
+        logits = session.run(
+            [session.get_outputs()[0].name],
+            {session.get_inputs()[0].name: inputs},
+        )[0][0]
+        logits = logits - np.max(logits)
+        probabilities = np.exp(logits) / np.sum(np.exp(logits))
+        fold_probabilities.append(probabilities)
+
+    probabilities = np.mean(fold_probabilities, axis=0)
     class_id = int(np.argmax(probabilities))
     labels = ["normal", "abnormal"]
 
@@ -207,5 +240,9 @@ def predict_audio(audio_path):
             labels[i]: round(float(probabilities[i]), 4)
             for i in range(len(labels))
         },
-        "score_type": "softmax_score",
+        "score_type": (
+            "ensemble_softmax_score"
+            if len(models) > 1
+            else "softmax_score"
+        ),
     }

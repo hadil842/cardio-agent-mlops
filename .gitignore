@@ -21,6 +21,7 @@ env/
 *.pt
 *.pth
 *.h5
+audio_engine/mlflow_data/
 
 # Logs
 *.log

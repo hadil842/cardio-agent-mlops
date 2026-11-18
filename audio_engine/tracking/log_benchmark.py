@@ -1,23 +1,32 @@
 
+import os
 from pathlib import Path
 
 import mlflow
 import pandas as pd
+from mlflow import MlflowClient
 
 # Project paths
 ROOT = Path(__file__).resolve().parents[1]
 REPORTS_DIR = ROOT / "reports"
 MODELS_DIR = ROOT / "models"
+MLFLOW_DATA_DIR = Path(
+    os.environ.get("MLFLOW_DATA_DIR", ROOT / "mlflow_data")
+)
 
 BENCHMARK_FILE = REPORTS_DIR / "model_comparison.csv"
 
 MODEL_FILES = {
     "svm": MODELS_DIR / "classical" / "svm.onnx",
     "decision_tree": MODELS_DIR / "classical" / "decision_tree.onnx",
-    "resnet18": MODELS_DIR / "deep" / "resnet18.onnx",
-    "custom_cnn": MODELS_DIR / "deep" / "custom_cnn.onnx",
-    "transformer_cnn": MODELS_DIR / "deep" / "transformer_cnn.onnx",
 }
+
+DEEP_MODEL_NAMES = {
+    "resnet18",
+    "custom_cnn",
+    "transformer_cnn",
+}
+
 
 def main():
     if not BENCHMARK_FILE.exists():
@@ -41,12 +50,40 @@ def main():
     if missing:
         raise ValueError(f"Missing benchmark columns: {missing}")
 
-    # Store tracking data locally in the project directory.
-    tracking_db = ROOT / "mlflow.db"
+    # Keep the SQLite database and logged artifacts in the mounted data directory.
+    MLFLOW_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tracking_db = MLFLOW_DATA_DIR / "mlflow.db"
     mlflow.set_tracking_uri(f"sqlite:///{tracking_db.as_posix()}")
-    
 
-    mlflow.set_experiment("PCG Model Benchmark")
+    artifact_location = (MLFLOW_DATA_DIR / "artifacts").resolve().as_uri()
+    experiment_name = "PCG Model Benchmark"
+    client = MlflowClient()
+    experiment = client.get_experiment_by_name(experiment_name)
+
+    # MLflow does not change an experiment's artifact location after creation.
+    # Use a separate experiment when the old one points to a different store.
+    if experiment and experiment.artifact_location.rstrip("/") != artifact_location.rstrip("/"):
+        experiment_name = f"{experiment_name} (persistent artifacts)"
+        experiment = client.get_experiment_by_name(experiment_name)
+
+    if experiment is None:
+        experiment_id = client.create_experiment(
+            experiment_name,
+            artifact_location=artifact_location,
+        )
+    elif experiment.artifact_location.rstrip("/") != artifact_location.rstrip("/"):
+        raise RuntimeError(
+            f"Experiment '{experiment_name}' uses artifact location "
+            f"{experiment.artifact_location!r}, expected "
+            f"{artifact_location!r}."
+        )
+    else:
+        experiment_id = experiment.experiment_id
+
+    mlflow.set_experiment(experiment_id=experiment_id)
+    print(f"MLflow tracking database: {tracking_db.resolve()}")
+    print(f"MLflow experiment: {experiment_name} (ID {experiment_id})")
+    print(f"MLflow artifact location: {artifact_location}")
 
     for _, row in df.iterrows():
         model_name = str(row["model"])
@@ -78,15 +115,28 @@ def main():
                 artifact_path="benchmark"
             )
 
-            # Attach the corresponding saved model if it exists.
+            # Attach the classical model or all saved deep-model fold models.
             model_file = MODEL_FILES.get(model_name)
-            if model_file and model_file.exists():
-                mlflow.log_artifact(
-                    str(model_file),
-                    artifact_path="model_artifact"
+            if model_file is not None:
+                model_files = [model_file] if model_file.is_file() else []
+            elif model_name in DEEP_MODEL_NAMES:
+                model_files = sorted(
+                    (MODELS_DIR / "deep").glob(f"{model_name}_fold_*.onnx")
                 )
             else:
-                print(f"Model artifact not found for: {model_name}")
+                model_files = []
+
+            if model_files:
+                for model_file in model_files:
+                    mlflow.log_artifact(
+                        str(model_file),
+                        artifact_path="model_artifact",
+                    )
+            else:
+                print(
+                    f"No model artifact found for {model_name} under "
+                    f"{MODELS_DIR}."
+                )
 
             print(f"Logged {model_name}: {metrics}")
 

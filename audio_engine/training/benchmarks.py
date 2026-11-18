@@ -17,6 +17,7 @@ if __package__ in {None, ""}:
     from train_deep import (
         BATCH_SIZE,
         ID_TO_LABEL,
+        N_FOLDS,
         OUTPUT_DIR as DEEP_DIR,
         PCGDataset,
     )
@@ -32,6 +33,7 @@ else:
     from .train_deep import (
         BATCH_SIZE,
         ID_TO_LABEL,
+        N_FOLDS,
         OUTPUT_DIR as DEEP_DIR,
         PCGDataset,
     )
@@ -84,10 +86,8 @@ class ClassicalONNXPredictor:
 
 
 class DeepONNXPredictor:
-    def __init__(self, session):
-        self.session = session
-        self.input_name = session.get_inputs()[0].name
-        self.output_name = session.get_outputs()[0].name
+    def __init__(self, sessions):
+        self.sessions = sessions
 
     def predict(self, dataset):
         loader = DataLoader(
@@ -99,11 +99,20 @@ class DeepONNXPredictor:
         predictions = []
 
         for inputs, _ in loader:
-            logits = self.session.run(
-                [self.output_name],
-                {self.input_name: inputs.numpy().astype(np.float32)},
-            )[0]
-            class_ids = np.asarray(logits).argmax(axis=1)
+            fold_probabilities = []
+            batch = inputs.numpy().astype(np.float32)
+            for session in self.sessions:
+                logits = session.run(
+                    [session.get_outputs()[0].name],
+                    {session.get_inputs()[0].name: batch},
+                )[0]
+                logits = logits - np.max(logits, axis=1, keepdims=True)
+                probabilities = np.exp(logits)
+                probabilities /= probabilities.sum(axis=1, keepdims=True)
+                fold_probabilities.append(probabilities)
+
+            mean_probabilities = np.mean(fold_probabilities, axis=0)
+            class_ids = np.asarray(mean_probabilities).argmax(axis=1)
             predictions.extend(
                 ID_TO_LABEL[int(class_id)] for class_id in class_ids
             )
@@ -116,6 +125,22 @@ def _load_session(model_path):
         str(model_path),
         providers=["CPUExecutionProvider"],
     )
+
+
+def _load_deep_model_sessions(model_name):
+    fold_paths = sorted(DEEP_DIR.glob(f"{model_name}_fold_*.onnx"))
+    if fold_paths:
+        if len(fold_paths) != N_FOLDS:
+            raise FileNotFoundError(
+                f"Expected {N_FOLDS} fold models for {model_name}, "
+                f"found {len(fold_paths)}."
+            )
+        return [_load_session(path) for path in fold_paths]
+
+    legacy_path = DEEP_DIR / f"{model_name}.onnx"
+    if legacy_path.is_file():
+        return [_load_session(legacy_path)]
+    return []
 
 
 def main():
@@ -139,19 +164,31 @@ def main():
         predictor = ClassicalONNXPredictor(_load_session(model_path))
         results[name] = evaluate_model(name, predictor, features, labels)
 
-    test_dataset = None
+    test_datasets = {}
     for name in DEEP_MODELS:
-        model_path = DEEP_DIR / f"{name}.onnx"
-        if not model_path.is_file():
-            print(f"Skipping {name}: ONNX model not found at {model_path}")
+        sessions = _load_deep_model_sessions(name)
+        if not sessions:
+            print(f"Skipping {name}: no ONNX model or fold models found.")
             continue
 
-        if test_dataset is None:
-            test_dataset = PCGDataset(test_csv)
-
         print(f"\nEvaluating {name} ONNX model...")
-        predictor = DeepONNXPredictor(_load_session(model_path))
-        results[name] = evaluate_model(name, predictor, test_dataset, labels)
+        image_type = (
+            "waveform"
+            if name in {"custom_cnn", "transformer_cnn"}
+            else "spectrogram"
+        )
+        if image_type not in test_datasets:
+            test_datasets[image_type] = PCGDataset(
+                test_csv,
+                image_type=image_type,
+            )
+        predictor = DeepONNXPredictor(sessions)
+        results[name] = evaluate_model(
+            name,
+            predictor,
+            test_datasets[image_type],
+            labels,
+        )
 
     if not results:
         raise FileNotFoundError("No trained ONNX models were found to benchmark.")

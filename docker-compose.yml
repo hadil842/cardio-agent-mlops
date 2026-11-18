@@ -16,11 +16,46 @@ services:
   audio-engine:
     build:
       context: ./audio_engine
+      dockerfile: dockerfile
 
     container_name: audio-engine
 
     ports:
       - "8001:8001"
+
+    environment:
+      MLFLOW_DATA_DIR: /mlflow-data
+
+    volumes:
+      - mlflow_data:/mlflow-data
+
+
+  mlflow-ui:
+    build:
+      context: ./audio_engine
+      dockerfile: dockerfile
+
+    container_name: mlflow-ui
+
+    command:
+      - mlflow
+      - ui
+      - --backend-store-uri
+      - sqlite:////mlflow-data/mlflow.db
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+
+    ports:
+      - "5000:5000"
+
+    environment:
+      MLFLOW_DATA_DIR: /mlflow-data
+
+    volumes:
+      - mlflow_data:/mlflow-data
+
 
   vector_db:
     image: qdrant/qdrant:latest
@@ -33,3 +68,4 @@ services:
 
 volumes:
   qdrant_storage:
+  mlflow_data:

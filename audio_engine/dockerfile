@@ -15,6 +15,7 @@ COPY main.py .
 COPY preprocessing ./preprocessing
 COPY inference ./inference
 COPY tracking ./tracking
+COPY reports ./reports
 COPY mlruns ./mlruns
 COPY models ./models
 
