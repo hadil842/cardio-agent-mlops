@@ -69,3 +69,53 @@ services:
 volumes:
   qdrant_storage:
   mlflow_data:
+
+  
+services:
+  llm-server:
+    image: ollama/ollama:latest
+    container_name: llm-server
+
+    ports:
+      - "11434:11434"
+
+    volumes:
+      - ./services/llm-server/models:/models:ro
+      - ollama_data:/root/.ollama
+
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+
+    restart: unless-stopped
+
+volumes:
+  ollama_data:
+
+
+  orchestrator:
+    build:
+      context: ./orchestrator
+      dockerfile: Dockerfile
+
+    container_name: agent-orchestrator
+
+    ports:
+      - "8002:8002"
+
+    environment:
+      OLLAMA_BASE_URL: http://llm-server:11434
+      OLLAMA_MODEL: cardiology-llm
+
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_COLLECTION: esc_guidelines
+
+      OLLAMA_EMBED_MODEL: nomic-embed-text
+      QDRANT_TEXT_KEY: text
+
+      VECTORDB_URL: http://vectordb:8003
+
+    depends_on:
+      - llm-server
+      - qdrant
+
+    restart: unless-stopped
