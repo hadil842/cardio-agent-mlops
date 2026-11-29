@@ -1,0 +1,8 @@
+FROM ollama/ollama:latest
+
+COPY models/ /models/
+COPY Modelfile /Modelfile
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+ENTRYPOINT ["/entrypoint.sh"]

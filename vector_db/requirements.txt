@@ -2,3 +2,5 @@
 qdrant-client
 sentence-transformers
 pymupdf
+fastapi
+uvicorn[standard]

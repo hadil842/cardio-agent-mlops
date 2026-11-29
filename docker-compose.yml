@@ -1,42 +1,35 @@
+
 services:
 
   api-gateway:
     build:
       context: ./api_gateway
-
     container_name: api-gateway
-
     ports:
       - "8000:8000"
-
     depends_on:
-      - audio-engine
-
+      audio-engine:
+         condition: service_started
+      orchestrator:
+         condition: service_started
 
   audio-engine:
     build:
       context: ./audio_engine
       dockerfile: dockerfile
-
     container_name: audio-engine
-
     ports:
       - "8001:8001"
-
     environment:
       MLFLOW_DATA_DIR: /mlflow-data
-
     volumes:
       - mlflow_data:/mlflow-data
-
 
   mlflow-ui:
     build:
       context: ./audio_engine
       dockerfile: dockerfile
-
     container_name: mlflow-ui
-
     command:
       - mlflow
       - ui
@@ -46,16 +39,12 @@ services:
       - 0.0.0.0
       - --port
       - "5000"
-
     ports:
       - "5000:5000"
-
     environment:
       MLFLOW_DATA_DIR: /mlflow-data
-
     volumes:
       - mlflow_data:/mlflow-data
-
 
   vector_db:
     image: qdrant/qdrant:latest
@@ -66,56 +55,51 @@ services:
       - qdrant_storage:/qdrant/storage
     restart: unless-stopped
 
-volumes:
-  qdrant_storage:
-  mlflow_data:
+  vector-retrieval:
+    build:
+      context: ./vector_db
+      dockerfile: dockerfile
+    container_name: vector-retrieval
+    ports:
+      - "8003:8003"
+    environment:
+      QDRANT_URL: http://vector_db:6333
+    depends_on:
+      - vector_db
+    restart: unless-stopped
 
-  
-services:
+
   llm-server:
     image: ollama/ollama:latest
     container_name: llm-server
-
     ports:
       - "11434:11434"
-
     volumes:
-      - ./services/llm-server/models:/models:ro
+      - ./llm_server/models:/models:ro
       - ollama_data:/root/.ollama
-
     environment:
-      - OLLAMA_HOST=0.0.0.0:11434
-
+      OLLAMA_HOST: 0.0.0.0:11434
     restart: unless-stopped
 
-volumes:
-  ollama_data:
 
 
   orchestrator:
     build:
       context: ./orchestrator
-      dockerfile: Dockerfile
-
+      dockerfile: dockerfile
     container_name: agent-orchestrator
-
     ports:
       - "8002:8002"
-
     environment:
       OLLAMA_BASE_URL: http://llm-server:11434
       OLLAMA_MODEL: cardiology-llm
-
-      QDRANT_URL: http://qdrant:6333
-      QDRANT_COLLECTION: esc_guidelines
-
-      OLLAMA_EMBED_MODEL: nomic-embed-text
-      QDRANT_TEXT_KEY: text
-
-      VECTORDB_URL: http://vectordb:8003
-
+      RETRIEVAL_URL: http://vector-retrieval:8003
     depends_on:
       - llm-server
-      - qdrant
-
+      - vector-retrieval
     restart: unless-stopped
+
+volumes:
+  qdrant_storage:
+  mlflow_data:
+  ollama_data:

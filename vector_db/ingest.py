@@ -12,7 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent
 PDF_DIR = BASE_DIR / "data"
 
 # Qdrant configuration
-QDRANT_URL = "http://localhost:6333"
+QDRANT_URL = "http://vector_db:6333"
 COLLECTION_NAME = "esc_recommendations"
 
 # Embedding model: produces 384-dimensional vectors

@@ -27,6 +27,7 @@ def prepare_state(payload: dict):
     return {
         "audio_result": audio_result,
         "audio_findings": {},
+        "retrieved_result": [],
         "retrieved_context": [],
         "final_answer": {},
         "errors": []
@@ -56,7 +57,7 @@ async def analyze(payload: dict):
     try:
 
         initial_state = prepare_state(payload)
-
+        print("Initial State:", initial_state)
         result = await graph.ainvoke(initial_state)
 
         return {
@@ -67,7 +68,6 @@ async def analyze(payload: dict):
                 result.get("retrieved_context", [])
             )
         }
-
     except Exception as e:
 
         raise HTTPException(

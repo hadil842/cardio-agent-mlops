@@ -1,6 +1,8 @@
 import logging
+import os
 
-from services.rag_service import retrieve_esc_context
+import httpx
+
 
 logger = logging.getLogger(__name__)
 
@@ -26,15 +28,33 @@ async def knowledge_agent(state):
     - Relevant ESC cardiology recommendations.
     - Appropriate clinical evaluation.
     """
-
-    context = await retrieve_esc_context(
-        query=query,
-        top_k=5,
-        min_score=0.30,
+    retrieval_url = os.getenv(
+        "RETRIEVAL_URL",
+        "http://vector-retrieval:8003",
     )
 
-    logger.info("Retrieved %d ESC passages", len(context))
+    params = {
+        "query": query,
+        "top_k": 5,
+        "min_score": 0.30,
+    }
+
+    async with httpx.AsyncClient(timeout=60) as client:
+        response = await client.post(
+            f"{retrieval_url}/retrieve",
+            json=params,
+        )
+        response.raise_for_status()
+        retrieval_result = response.json()
+
+    context = retrieval_result.get("passages", [])
+
+    logger.info(
+        "Retrieved %d ESC passages",
+        retrieval_result.get("count", len(context)),
+    )
 
     return {
+        "retrieved_result": context,
         "retrieved_context": context
     }

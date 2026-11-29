@@ -1,8 +1,28 @@
-from fastapi import HTTPException
+from contextlib import asynccontextmanager
+import logging
+
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from retrieval import retrieve_esc_context
 
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("RetrivalService")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+
+    logger.info("Retireval service ready")
+    yield
+    logger.info("Retireval service shutting down")
+
+
+app = FastAPI(
+    title="PCG Retrieval Service",
+    version="1.1.0",
+    lifespan=lifespan,
+)
 
 class RetrievalRequest(BaseModel):
     query: str
