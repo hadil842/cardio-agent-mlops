@@ -2,10 +2,16 @@
 from typing import TypedDict, List, Dict, Any
 
 
+class AudioInput(TypedDict):
+    filename: str
+    content: bytes
+    content_type: str
+
+
 class CardioState(TypedDict, total=False):
 
-    # Input received from Audio Engine Service
-    audio_result: Dict[str, Any]
+    # Input received from API Gateway (Audio file)
+    audio: AudioInput
 
     # Output from AudioAgent
     audio_findings: Dict[str, Any]

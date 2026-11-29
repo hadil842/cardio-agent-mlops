@@ -39,15 +39,33 @@ async def knowledge_agent(state):
         "min_score": 0.30,
     }
 
-    async with httpx.AsyncClient(timeout=60) as client:
-        response = await client.post(
-            f"{retrieval_url}/retrieve",
-            json=params,
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            response = await client.post(
+                f"{retrieval_url}/retrieve",
+                json=params,
+            )
+            response.raise_for_status()
+            retrieval_result = response.json()
+        context = retrieval_result.get("passages", [])
+    except (
+        httpx.RequestError,
+        httpx.HTTPStatusError,
+        ValueError,
+    ) as exc:
+        logger.error(
+            "Knowledge retrieval failed: %s",
+            exc,
         )
-        response.raise_for_status()
-        retrieval_result = response.json()
-
-    context = retrieval_result.get("passages", [])
+        context = []
+        return {
+            "retrieved_result": [],
+            "retrieved_context": [],
+            "errors": [
+                "Knowledge retrieval service is unavailable "
+                "or returned an invalid response."
+            ],
+        }
 
     logger.info(
         "Retrieved %d ESC passages",

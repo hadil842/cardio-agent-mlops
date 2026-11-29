@@ -1,10 +1,15 @@
 
 import json
+import logging
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
 from graph.workflow import graph
+from graph.state import CardioState
+
+
+logger = logging.getLogger(__name__)
 
 
 app = FastAPI(
@@ -14,23 +19,20 @@ app = FastAPI(
 )
 
 
-def prepare_state(payload: dict):
-
-    # Accept either a nested Audio Engine result
-    # or the direct Audio Engine response.
-    audio_result = (
-        payload.get("audio_result")
-        or payload.get("audio_engine")
-        or payload
-    )
-
+async def prepare_state(audio: UploadFile) -> CardioState:
+    content = await audio.read()
+    if not content:
+        raise HTTPException(
+            status_code=400,
+            detail="Audio file is empty",
+        )
     return {
-        "audio_result": audio_result,
-        "audio_findings": {},
-        "retrieved_result": [],
-        "retrieved_context": [],
-        "final_answer": {},
-        "errors": []
+        "audio": {
+            "filename": audio.filename or "",
+            "content": content,
+            "content_type": audio.content_type or "audio/wav",
+        },
+        "errors": [],
     }
 
 
@@ -52,12 +54,10 @@ async def health():
 
 
 @app.post("/analyze")
-async def analyze(payload: dict):
+async def analyze(audio: UploadFile = File(...)):
 
     try:
-
-        initial_state = prepare_state(payload)
-        print("Initial State:", initial_state)
+        initial_state = await prepare_state(audio)
         result = await graph.ainvoke(initial_state)
 
         return {
@@ -68,22 +68,25 @@ async def analyze(payload: dict):
                 result.get("retrieved_context", [])
             )
         }
-    except Exception as e:
-
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Analysis failed")
         raise HTTPException(
             status_code=500,
-            detail=str(e)
-        )
+            detail="Agent analysis failed. Check service logs.",
+        ) from exc
 
 
-async def stream_workflow(initial_state: dict):
+async def stream_workflow(audio: UploadFile = File(...)):
 
     result_sent = False
+    workflow_failed = False
 
     try:
 
         async for mode, chunk in graph.astream(
-            initial_state,
+            audio,
             stream_mode=["custom", "values"]
         ):
 
@@ -113,10 +116,19 @@ async def stream_workflow(initial_state: dict):
                         final_answer
                     )
 
-        yield sse_event(
-            "done",
-            {"status": "completed"}
-        )
+                if chunk.get("errors"):
+                    workflow_failed = True
+
+        if workflow_failed:
+            yield sse_event(
+                "done",
+                {"status": "completed_with_errors"}
+            )
+        else:
+            yield sse_event(
+                "done",
+                {"status": "completed"}
+            )
 
     except Exception as e:
 
@@ -124,19 +136,19 @@ async def stream_workflow(initial_state: dict):
             "error",
             {
                 "status": "failed",
-                "message": str(e)
+                "message": "Workflow execution failed. Check service logs."
             }
         )
 
 
 @app.post("/analyze/stream")
 @app.post("/analyze_pcg/stream")
-async def analyze_stream(payload: dict):
+async def analyze_stream(audio: UploadFile = File(...)):
 
-    initial_state = prepare_state(payload)
+    
 
     return StreamingResponse(
-        stream_workflow(initial_state),
+        stream_workflow(audio),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

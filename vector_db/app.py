@@ -24,6 +24,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "service": "vector-retrieval",
+    }
+
 class RetrievalRequest(BaseModel):
     query: str
     top_k: int = Field(default=5, ge=1, le=20)

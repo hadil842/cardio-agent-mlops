@@ -5,11 +5,11 @@ services:
     build:
       context: ./api_gateway
     container_name: api-gateway
+    environment:
+      ORCHESTRATOR_URL: http://orchestrator:8002
     ports:
       - "8000:8000"
     depends_on:
-      audio-engine:
-         condition: service_started
       orchestrator:
          condition: service_started
 
@@ -70,7 +70,9 @@ services:
 
 
   llm-server:
-    image: ollama/ollama:latest
+    build:
+      context: ./llm_server
+      dockerfile: dockerfile
     container_name: llm-server
     ports:
       - "11434:11434"
@@ -79,6 +81,12 @@ services:
       - ollama_data:/root/.ollama
     environment:
       OLLAMA_HOST: 0.0.0.0:11434
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
     restart: unless-stopped
 
 
@@ -93,10 +101,12 @@ services:
     environment:
       OLLAMA_BASE_URL: http://llm-server:11434
       OLLAMA_MODEL: cardiology-llm
+      AUDIO_ENGINE_URL: http://audio-engine:8001
       RETRIEVAL_URL: http://vector-retrieval:8003
     depends_on:
       - llm-server
       - vector-retrieval
+      - audio-engine
     restart: unless-stopped
 
 volumes:

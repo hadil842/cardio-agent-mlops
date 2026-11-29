@@ -24,6 +24,29 @@ async def reasoning_agent(state):
     findings = state.get("audio_findings", {})
     context = state.get("retrieved_context", [])
 
+    if not context:
+        return {
+            "final_answer": CardioOutput(
+                status="insufficient_evidence",
+                assessment=(
+                    "No sufficiently relevant medical evidence was "
+                    "retrieved to support a cardiology assessment."
+                ),
+                audio_findings=(
+                    f"Audio model prediction: "
+                    f"{findings.get('prediction', 'unknown')}"
+                ),
+                recommendations=[
+                    "Clinical evaluation by a qualified healthcare professional.",
+                    "Use this result as screening information, not as a diagnosis.",
+                ],
+                evidence=[],
+                limitations=[
+                    "Supporting medical passages were unavailable.",
+                ],
+            ).model_dump(),
+        }
+
     # Prepare medical evidence
     evidence_text = "\n\n".join(
         [
@@ -90,56 +113,112 @@ Produce a structured cardiology assessment.
     generated_text = ""
 
     # Ask Ollama to generate structured JSON
-    async with httpx.AsyncClient(timeout=300) as client:
+    try:
+        async with httpx.AsyncClient(timeout=300) as client:
 
-        async with client.stream(
-            "POST",
-            f"{OLLAMA_URL}/api/chat",
-            json={
-                "model": MODEL_NAME,
-                "messages": messages,
-                "format": CardioOutput.model_json_schema(),
-                "stream": True,
-                "options": {
-                    "temperature": 0.1
+            async with client.stream(
+                "POST",
+                f"{OLLAMA_URL}/api/chat",
+                json={
+                    "model": MODEL_NAME,
+                    "messages": messages,
+                    "format": CardioOutput.model_json_schema(),
+                    "stream": True,
+                    "options": {
+                        "temperature": 0.1
+                    }
                 }
-            }
-        ) as response:
+            ) as response:
 
-            response.raise_for_status()
+                response.raise_for_status()
 
-            async for line in response.aiter_lines():
+                async for line in response.aiter_lines():
 
-                if not line:
-                    continue
+                    if not line:
+                        continue
 
-                chunk = json.loads(line)
+                    chunk = json.loads(line)
 
-                token = (
-                    chunk.get("message", {}).get("content", "")
-                )
+                    token = (
+                        chunk.get("message", {}).get("content", "")
+                    )
 
-                if token:
+                    if token:
 
-                    generated_text += token
+                        generated_text += token
 
-                    # Send token to SSE stream
-                    writer({
-                        "type": "token",
-                        "content": token,
-                        "agent": "ReasoningLLM-Agent"
-                    })
+                        # Send token to SSE stream
+                        writer({
+                            "type": "token",
+                            "content": token,
+                            "agent": "ReasoningLLM-Agent"
+                        })
 
-                if chunk.get("error"):
-                    raise RuntimeError(chunk["error"])
+                    if chunk.get("error"):
+                        raise RuntimeError(chunk["error"])
+    except (httpx.RequestError, httpx.HTTPStatusError, json.JSONDecodeError, RuntimeError) as exc:
+        print(f"[ReasoningLLM-Agent] Reasoning unavailable: {exc}")
+        return {
+            "final_answer": CardioOutput(
+                status="insufficient_evidence",
+                assessment=(
+                    "The retrieved evidence could not be synthesized "
+                    "because the reasoning service is unavailable."
+                ),
+                audio_findings=(
+                    f"Audio model prediction: "
+                    f"{findings.get('prediction', 'unknown')}"
+                ),
+                recommendations=[
+                    "Clinical evaluation by a qualified healthcare professional.",
+                    "Use this result as screening information, not as a diagnosis.",
+                ],
+                evidence=[],
+                limitations=[
+                    "The reasoning service was unavailable.",
+                    "The audio classification is not a confirmed diagnosis.",
+                ],
+            ).model_dump(),
+            "errors": [
+                "Reasoning service is unavailable or returned an invalid response."
+            ],
+        }
 
     if not generated_text.strip():
         raise ValueError("The LLM returned an empty response")
 
     # Validate the generated JSON
-    validated_output = CardioOutput.model_validate_json(
-        generated_text
-    )
+    try:
+        validated_output = CardioOutput.model_validate_json(
+            generated_text
+        )
+    except (json.JSONDecodeError, ValueError) as exc:
+        print(f"[ReasoningLLM-Agent] Invalid structured output: {exc}")
+        return {
+            "final_answer": CardioOutput(
+                status="insufficient_evidence",
+                assessment=(
+                    "The reasoning service returned an invalid structured "
+                    "assessment, so no clinical conclusion was produced."
+                ),
+                audio_findings=(
+                    f"Audio model prediction: "
+                    f"{findings.get('prediction', 'unknown')}"
+                ),
+                recommendations=[
+                    "Clinical evaluation by a qualified healthcare professional.",
+                    "Use this result as screening information, not as a diagnosis.",
+                ],
+                evidence=[],
+                limitations=[
+                    "The reasoning response could not be validated.",
+                    "The audio classification is not a confirmed diagnosis.",
+                ],
+            ).model_dump(),
+            "errors": [
+                "Reasoning service returned invalid structured output."
+            ],
+        }
 
     final_answer = validated_output.model_dump()
 

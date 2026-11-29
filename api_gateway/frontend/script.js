@@ -67,7 +67,7 @@ analyzeButton.addEventListener("click", async function () {
         }
 
         message.textContent =
-            "Fichier envoyé avec succès.";
+            "Analyse terminée.";
 
         result.textContent =
             JSON.stringify(data, null, 2);

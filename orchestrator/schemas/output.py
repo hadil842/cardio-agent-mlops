@@ -6,6 +6,10 @@ from typing import List, Literal
 class Evidence(BaseModel):
     text: str
     source: str
+    page: int | None = None
+    title: str = ""
+    url: str = ""
+    score: float | None = None
 
 
 class CardioOutput(BaseModel):
