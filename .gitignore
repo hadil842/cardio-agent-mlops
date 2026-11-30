@@ -7,7 +7,7 @@ __pycache__/
 venv/
 .venv/
 env/
-
+models/
 # Environment variables / secrets
 .env
 .env.*
@@ -25,7 +25,7 @@ audio_engine/mlflow_data/
 
 # Logs
 *.log
-
+*.gguf
 # OS
 .DS_Store
 Thumbs.db

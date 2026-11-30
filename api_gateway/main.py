@@ -4,7 +4,7 @@ import httpx
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 app = FastAPI(title="PCG API Gateway")
 
@@ -60,39 +60,47 @@ async def analyze_pcg(audio: UploadFile = File(...)):
         )
     }
 
-    async with httpx.AsyncClient(timeout=360) as client:
+    client = httpx.AsyncClient(timeout=360)
+
+    try:
+        request = client.build_request(
+            "POST",
+            f"{ORCHESTRATOR_URL}/analyze/stream",
+            files=files,
+        )
+        orchestrator_response = await client.send(request, stream=True)
+    except httpx.RequestError as exc:
+        await client.aclose()
+        raise HTTPException(
+            status_code=503,
+            detail="Agent Orchestrator is unavailable",
+        ) from exc
+
+    if orchestrator_response.status_code >= 400:
         try:
-            orchestrator_response = await client.post(
-                f"{ORCHESTRATOR_URL}/analyze",
-                files=files,
+            await orchestrator_response.aread()
+            detail = orchestrator_response.json().get(
+                "detail",
+                "Agent orchestration failed",
             )
-        except httpx.RequestError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail="Agent Orchestrator is unavailable",
-            ) from exc
+        except ValueError:
+            detail = "Agent orchestration failed"
+        await orchestrator_response.aclose()
+        await client.aclose()
+        raise HTTPException(
+            status_code=orchestrator_response.status_code,
+            detail=detail,
+        )
 
-        if orchestrator_response.status_code >= 400:
-            try:
-                detail = orchestrator_response.json().get(
-                    "detail",
-                    "Agent orchestration failed",
-                )
-            except ValueError:
-                detail = "Agent orchestration failed"
-            raise HTTPException(
-                status_code=orchestrator_response.status_code,
-                detail=detail,
-            )
-
+    async def relay():
         try:
-            return orchestrator_response.json()
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=502,
-                detail="Agent Orchestrator returned an invalid response",
-            ) from exc
+            async for chunk in orchestrator_response.aiter_raw():
+                yield chunk
+        finally:
+            await orchestrator_response.aclose()
+            await client.aclose()
 
+    return StreamingResponse(relay(), media_type="text/event-stream")
 
 # Frontend
 app.mount(
