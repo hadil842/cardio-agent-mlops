@@ -57,7 +57,7 @@ services:
 
   vector-retrieval:
     build:
-      context: ./vector_db
+      context: ./vector_retrieval
       dockerfile: dockerfile
     container_name: vector-retrieval
     ports:

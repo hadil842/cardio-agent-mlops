@@ -5,8 +5,7 @@ import onnxruntime as ort
 import pandas as pd
 from torch.utils.data import DataLoader
 
-if __package__ in {None, ""}:
-    from train_classical import (
+from ..training.train_classical import (
         LABELS,
         OUTPUT_DIR as CLASSICAL_DIR,
         PROJECT_DIR,
@@ -14,23 +13,7 @@ if __package__ in {None, ""}:
         evaluate_model,
         load_split,
     )
-    from train_deep import (
-        BATCH_SIZE,
-        ID_TO_LABEL,
-        N_FOLDS,
-        OUTPUT_DIR as DEEP_DIR,
-        PCGDataset,
-    )
-else:
-    from .train_classical import (
-        LABELS,
-        OUTPUT_DIR as CLASSICAL_DIR,
-        PROJECT_DIR,
-        SPLITS_DIR,
-        evaluate_model,
-        load_split,
-    )
-    from .train_deep import (
+from ..training.train_deep import (
         BATCH_SIZE,
         ID_TO_LABEL,
         N_FOLDS,

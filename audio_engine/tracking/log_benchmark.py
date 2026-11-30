@@ -10,9 +10,7 @@ from mlflow import MlflowClient
 ROOT = Path(__file__).resolve().parents[1]
 REPORTS_DIR = ROOT / "reports"
 MODELS_DIR = ROOT / "models"
-MLFLOW_DATA_DIR = Path(
-    os.environ.get("MLFLOW_DATA_DIR", ROOT / "mlflow_data")
-)
+MLFLOW_DATA_DIR = Path(os.environ.get("MLFLOW_DATA_DIR", "/mlflow-data"))
 
 BENCHMARK_FILE = REPORTS_DIR / "model_comparison.csv"
 
@@ -50,10 +48,9 @@ def main():
     if missing:
         raise ValueError(f"Missing benchmark columns: {missing}")
 
-    # Keep the SQLite database and logged artifacts in the mounted data directory.
     MLFLOW_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tracking_db = MLFLOW_DATA_DIR / "mlflow.db"
-    mlflow.set_tracking_uri(f"sqlite:///{tracking_db.as_posix()}")
+    tracking_uri = "http://mlflow-ui:5000"
+    mlflow.set_tracking_uri(tracking_uri)
 
     artifact_location = (MLFLOW_DATA_DIR / "artifacts").resolve().as_uri()
     experiment_name = "PCG Model Benchmark"
@@ -81,7 +78,7 @@ def main():
         experiment_id = experiment.experiment_id
 
     mlflow.set_experiment(experiment_id=experiment_id)
-    print(f"MLflow tracking database: {tracking_db.resolve()}")
+    print(f"MLflow tracking URI: {tracking_uri}")
     print(f"MLflow experiment: {experiment_name} (ID {experiment_id})")
     print(f"MLflow artifact location: {artifact_location}")
 

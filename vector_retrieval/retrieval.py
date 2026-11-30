@@ -5,7 +5,7 @@ from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
 
 
-QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+QDRANT_URL = os.getenv("QDRANT_URL", "http://vector_db:6333")
 COLLECTION_NAME = "esc_recommendations"
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 
