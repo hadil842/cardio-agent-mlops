@@ -49,19 +49,17 @@ def main():
         raise ValueError(f"Missing benchmark columns: {missing}")
 
     MLFLOW_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    tracking_uri = "http://mlflow-ui:5000"
+
+    tracking_uri = os.environ.get(
+        "MLFLOW_TRACKING_URI", "sqlite:////mlflow-data/mlflow.db"
+    )
     mlflow.set_tracking_uri(tracking_uri)
 
-    artifact_location = (MLFLOW_DATA_DIR / "artifacts").resolve().as_uri()
-    experiment_name = "PCG Model Benchmark"
     client = MlflowClient()
-    experiment = client.get_experiment_by_name(experiment_name)
+    experiment_name = "audio-benchmark"
+    artifact_location = "/mlflow-data/artifacts"
 
-    # MLflow does not change an experiment's artifact location after creation.
-    # Use a separate experiment when the old one points to a different store.
-    if experiment and experiment.artifact_location.rstrip("/") != artifact_location.rstrip("/"):
-        experiment_name = f"{experiment_name} (persistent artifacts)"
-        experiment = client.get_experiment_by_name(experiment_name)
+    experiment = client.get_experiment_by_name(experiment_name)
 
     if experiment is None:
         experiment_id = client.create_experiment(
@@ -71,8 +69,7 @@ def main():
     elif experiment.artifact_location.rstrip("/") != artifact_location.rstrip("/"):
         raise RuntimeError(
             f"Experiment '{experiment_name}' uses artifact location "
-            f"{experiment.artifact_location!r}, expected "
-            f"{artifact_location!r}."
+            f"{experiment.artifact_location!r}, expected {artifact_location!r}."
         )
     else:
         experiment_id = experiment.experiment_id

@@ -22,6 +22,7 @@ services:
       - "8001:8001"
     environment:
       MLFLOW_DATA_DIR: /mlflow-data
+      MLFLOW_TRACKING_URI: sqlite:////mlflow-data/mlflow.db
     volumes:
       - mlflow_data:/mlflow-data
 
