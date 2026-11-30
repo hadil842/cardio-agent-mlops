@@ -12,7 +12,7 @@ for attempt in $(seq 1 60); do
 done
 
 if ! ollama list | grep -q "^cardiology-llm"; then
-    ollama create cardiology-llm -f /Modelfile
+    ollama create cardiology-llm -f /models/Modelfile
 fi
 
 wait "$OLLAMA_PID"
