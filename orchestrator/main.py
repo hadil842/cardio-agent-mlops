@@ -78,7 +78,7 @@ async def analyze(audio: UploadFile = File(...)):
         ) from exc
 
 
-async def stream_workflow(audio: UploadFile = File(...)):
+async def stream_workflow(initial_state: CardioState):
 
     result_sent = False
     workflow_failed = False
@@ -86,7 +86,7 @@ async def stream_workflow(audio: UploadFile = File(...)):
     try:
 
         async for mode, chunk in graph.astream(
-            audio,
+            initial_state,
             stream_mode=["custom", "values"]
         ):
 
@@ -130,7 +130,8 @@ async def stream_workflow(audio: UploadFile = File(...)):
                 {"status": "completed"}
             )
 
-    except Exception as e:
+    except Exception:
+        logger.exception("Workflow streaming failed")
 
         yield sse_event(
             "error",
@@ -145,10 +146,10 @@ async def stream_workflow(audio: UploadFile = File(...)):
 @app.post("/analyze_pcg/stream")
 async def analyze_stream(audio: UploadFile = File(...)):
 
-    
+    initial_state = await prepare_state(audio)
 
     return StreamingResponse(
-        stream_workflow(audio),
+        stream_workflow(initial_state),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
