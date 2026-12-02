@@ -41,7 +41,7 @@ async def reasoning_agent(state):
                     "Use this result as screening information, not as a diagnosis.",
                 ],
                 evidence=[],
-                limitations=[
+                problems=[
                     "Supporting medical passages were unavailable.",
                 ],
             ).model_dump(),
@@ -114,48 +114,27 @@ Produce a structured cardiology assessment.
 
     # Ask Ollama to generate structured JSON
     try:
-        async with httpx.AsyncClient(timeout=300) as client:
-
-            async with client.stream(
-                "POST",
+          async with httpx.AsyncClient(timeout=300) as client:
+            response = await client.post(
                 f"{OLLAMA_URL}/api/chat",
                 json={
                     "model": MODEL_NAME,
                     "messages": messages,
                     "format": CardioOutput.model_json_schema(),
-                    "stream": True,
+                    "stream": False,
                     "options": {
                         "temperature": 0.1
                     }
                 }
-            ) as response:
+            )
 
-                response.raise_for_status()
+            response.raise_for_status()
+            data = response.json()
+            if data.get("error"):
+                raise RuntimeError(data["error"])
 
-                async for line in response.aiter_lines():
-
-                    if not line:
-                        continue
-
-                    chunk = json.loads(line)
-
-                    token = (
-                        chunk.get("message", {}).get("content", "")
-                    )
-
-                    if token:
-
-                        generated_text += token
-
-                        # Send token to SSE stream
-                        writer({
-                            "type": "token",
-                            "content": token,
-                            "agent": "ReasoningLLM-Agent"
-                        })
-
-                    if chunk.get("error"):
-                        raise RuntimeError(chunk["error"])
+            generated_text = data.get("message", {}).get("content", "")
+                   
     except (httpx.RequestError, httpx.HTTPStatusError, json.JSONDecodeError, RuntimeError) as exc:
         print(f"[ReasoningLLM-Agent] Reasoning unavailable: {exc}")
         return {
@@ -174,7 +153,7 @@ Produce a structured cardiology assessment.
                     "Use this result as screening information, not as a diagnosis.",
                 ],
                 evidence=[],
-                limitations=[
+                problems=[
                     "The reasoning service was unavailable.",
                     "The audio classification is not a confirmed diagnosis.",
                 ],
@@ -210,7 +189,7 @@ Produce a structured cardiology assessment.
                     "Use this result as screening information, not as a diagnosis.",
                 ],
                 evidence=[],
-                limitations=[
+                problems=[
                     "The reasoning response could not be validated.",
                     "The audio classification is not a confirmed diagnosis.",
                 ],
@@ -221,6 +200,11 @@ Produce a structured cardiology assessment.
         }
 
     final_answer = validated_output.model_dump()
+    writer({
+        "type": "result",
+        "agent": "ReasoningLLM-Agent",
+        "data": final_answer
+    })
 
     print("[ReasoningLLM-Agent] Output validated successfully")
 

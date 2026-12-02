@@ -31,6 +31,6 @@ class CardioOutput(BaseModel):
         default_factory=list
     )
 
-    limitations: List[str] = Field(
+    problems: List[str] = Field(
         default_factory=list
     )
