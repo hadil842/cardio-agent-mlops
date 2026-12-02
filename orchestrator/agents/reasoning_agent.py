@@ -107,7 +107,7 @@ Produce a structured cardiology assessment.
     writer({
         "type": "progress",
         "agent": "ReasoningLLM-Agent",
-        "message": "Generating medical assessment..."
+        "message": "ReasoningLLM-Agent is working..."
     })
 
     generated_text = ""
