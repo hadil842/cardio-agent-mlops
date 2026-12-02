@@ -12,8 +12,9 @@ def test_audio_agent_maps_audio_engine_response(monkeypatch):
         "status": "success",
         "prediction": "abnormal",
         "class_scores": {"normal": 0.2, "abnormal": 0.8},
-        "score_type": "softmax_score",
+        "score_type": "cross_model_confidence",
         "model": "resnet18",
+        "model_confidences": {"resnet18": 0.8, "svm": 0.7},
         "duration_seconds": 1.5,
         "sample_rate": 2000,
         "metadata": {"n_mfcc": 13},
@@ -43,6 +44,10 @@ def test_audio_agent_maps_audio_engine_response(monkeypatch):
     assert result["audio_findings"]["prediction"] == "abnormal"
     assert result["audio_findings"]["confidence"] == 0.8
     assert result["audio_findings"]["model"] == "resnet18"
+    assert result["audio_findings"]["model_confidences"] == {
+        "resnet18": 0.8,
+        "svm": 0.7,
+    }
     client.post.assert_awaited_once()
 
 

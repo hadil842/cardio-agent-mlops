@@ -74,12 +74,14 @@ async def audio_agent(state: CardioState):
         "probability",
         "softmax_score",
         "ensemble_softmax_score",
+        "cross_model_confidence",
     }:
         confidence = class_scores.get(prediction)
 
     findings = {
         "prediction": prediction,
         "confidence": confidence,
+        "model_confidences": audio_result.get("model_confidences"),
         "class_scores": class_scores,
         "score_type": audio_result.get("score_type"),
         "model": audio_result.get("model"),

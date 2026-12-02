@@ -91,6 +91,8 @@ async def analyze(audio: UploadFile = File(...)):
             "filename": filename,
             "prediction": prediction["prediction"],
             "model": prediction["model"],
+            "confidence": prediction.get("confidence"),
+            "model_confidences": prediction.get("model_confidences"),
             "class_scores": prediction.get("class_scores"),
             "score_type": prediction.get("score_type"),
             "duration_seconds": prediction["duration_seconds"],

@@ -2,30 +2,21 @@
 <html lang="fr">
 
 <head>
-
     <meta charset="UTF-8">
-
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#eef4f8">
     <title>PCG API Gateway</title>
-
     <link rel="stylesheet" href="/static/style.css">
-
 </head>
 
 <body>
+    <main class="container">
+        <header>
+            <h1>Analyse PCG</h1>
+            <p class="subtitle">API Gateway</p>
+        </header>
 
-    <div class="container">
-
-        <h1>PCG Audio Analysis</h1>
-
-        <p class="subtitle">
-            API Gateway
-        </p>
-
-        <div class="upload-box">
-
+        <section class="upload-box" aria-label="Sélection du fichier audio">
             <label for="audioFile">
                 Sélectionner un fichier WAV
             </label>
@@ -34,30 +25,30 @@
                 type="file"
                 id="audioFile"
                 accept=".wav,audio/wav"
+                aria-describedby="fileName"
             >
 
             <p id="fileName">
                 Aucun fichier sélectionné
             </p>
+        </section>
 
+        <div class="actions">
+            <button type="button" id="analyzeButton">
+                Analyser le fichier
+            </button>
+
+            <button type="button" id="healthButton">
+                Vérifier l'API
+            </button>
         </div>
 
-        <button id="analyzeButton">
-            Analyser le fichier
-        </button>
+        <div id="message" role="status" aria-live="polite"></div>
 
-        <button id="healthButton">
-            Vérifier l'API
-        </button>
-
-        <div id="message"></div>
-
-        <div id="result"></div>
-
-    </div>
+        <section id="result" aria-label="Résultat de l'analyse"></section>
+    </main>
 
     <script src="/static/script.js"></script>
-
 </body>
 
 </html>

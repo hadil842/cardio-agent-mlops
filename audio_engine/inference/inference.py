@@ -1,6 +1,5 @@
 
 from pathlib import Path
-import os
 import json
 
 import librosa
@@ -27,63 +26,56 @@ N_MELS = 64
 IMAGE_SIZE = 128
 N_FOLDS = 5
 
-AVAILABLE_MODELS = {
-    "decision_tree",
-    "svm",
-    "custom_cnn",
-    "resnet18",
-    "transformer_cnn",
-}
-
-MODEL_NAME = os.getenv("PCG_MODEL", "resnet18").lower()
-
-if MODEL_NAME not in AVAILABLE_MODELS:
-    raise ValueError(
-        f"Unknown model '{MODEL_NAME}'. "
-        f"Choose one of: {sorted(AVAILABLE_MODELS)}"
-    )
+CLASSICAL_MODELS = ("decision_tree", "svm")
+DEEP_MODELS = ("custom_cnn", "resnet18", "transformer_cnn")
+AVAILABLE_MODELS = CLASSICAL_MODELS + DEEP_MODELS
+MODEL_NAME = "all_models"
 
 
 # --------------------------------------------------
-# Load the selected model once
+# Load every available model once
 # --------------------------------------------------
 
-def load_selected_models():
-    model_dir = (
-        CLASSICAL_DIR
-        if MODEL_NAME in {"decision_tree", "svm"}
-        else DEEP_DIR
-    )
+def load_all_models():
+    loaded_models = {}
 
-    if MODEL_NAME not in {"decision_tree", "svm"}:
-        fold_paths = sorted(model_dir.glob(f"{MODEL_NAME}_fold_*.onnx"))
+    for model_name in CLASSICAL_MODELS:
+        path = CLASSICAL_DIR / f"{model_name}.onnx"
+        if not path.is_file():
+            raise FileNotFoundError(f"Model file not found: {path}")
+        loaded_models[model_name] = [
+            ort.InferenceSession(
+                str(path),
+                providers=["CPUExecutionProvider"],
+            )
+        ]
+
+    for model_name in DEEP_MODELS:
+        fold_paths = sorted(
+            DEEP_DIR.glob(f"{model_name}_fold_*.onnx")
+        )
         if fold_paths:
             if len(fold_paths) != N_FOLDS:
                 raise FileNotFoundError(
-                    f"Expected {N_FOLDS} fold models for {MODEL_NAME}, "
+                    f"Expected {N_FOLDS} fold models for {model_name}, "
                     f"found {len(fold_paths)}."
                 )
-            return [
-                ort.InferenceSession(
-                    str(path),
-                    providers=["CPUExecutionProvider"],
-                )
-                for path in fold_paths
-            ]
+            model_paths = fold_paths
+        else:
+            path = DEEP_DIR / f"{model_name}.onnx"
+            if not path.is_file():
+                raise FileNotFoundError(f"Model file not found: {path}")
+            model_paths = [path]
 
-    path = model_dir / f"{MODEL_NAME}.onnx"
+        loaded_models[model_name] = [
+            ort.InferenceSession(
+                str(path),
+                providers=["CPUExecutionProvider"],
+            )
+            for path in model_paths
+        ]
 
-    if not path.is_file():
-        raise FileNotFoundError(
-            f"Model file not found: {path}"
-        )
-
-    return [
-        ort.InferenceSession(
-            str(path),
-            providers=["CPUExecutionProvider"],
-        )
-    ]
+    return loaded_models
 
 
 models = None
@@ -92,7 +84,7 @@ models = None
 def initialize_models():
     global models
     if models is None:
-        models = load_selected_models()
+        models = load_all_models()
     return models
 
 
@@ -165,40 +157,92 @@ def _decode_onnx_label(value):
     return str(value)
 
 
+def _softmax(scores):
+    scores = np.asarray(scores, dtype=np.float64)
+    if scores.size == 0 or not np.all(np.isfinite(scores)):
+        raise ValueError("Model returned invalid class scores.")
+    scores = scores - np.max(scores)
+    exponentials = np.exp(scores)
+    return exponentials / np.sum(exponentials)
+
+
 def _predict_with_onnx(session, inputs):
     input_name = session.get_inputs()[0].name
     outputs = session.run(None, {input_name: inputs})
-    prediction = _decode_onnx_label(np.asarray(outputs[0]).reshape(-1)[0])
-    result = {"prediction": prediction}
+    metadata = session.get_modelmeta().custom_metadata_map
+    labels = json.loads(metadata.get("class_labels", '["normal", "abnormal"]'))
 
-    if len(outputs) > 1:
-        raw_scores = outputs[1]
-        if isinstance(raw_scores, list) and raw_scores and isinstance(raw_scores[0], dict):
-            class_scores = {
-                _decode_onnx_label(label): round(float(score), 4)
-                for label, score in raw_scores[0].items()
-            }
-            output_name = session.get_outputs()[1].name.lower()
-            score_type = "probability"
-        else:
-            scores = np.asarray(raw_scores)
-            if scores.ndim > 1:
-                scores = scores[0]
-            metadata = session.get_modelmeta().custom_metadata_map
-            labels = json.loads(metadata.get("class_labels", '["normal", "abnormal"]'))
-            if len(labels) != scores.size:
-                return result
-            class_scores = {
-                str(label): round(float(score), 4)
-                for label, score in zip(labels, scores)
-            }
-            output_name = session.get_outputs()[1].name.lower()
-            score_type = "probability" if "prob" in output_name else "model_score"
+    if len(outputs) < 2:
+        raise ValueError("Classical ONNX model did not return class scores.")
 
-        result["class_scores"] = class_scores
-        result["score_type"] = score_type
+    raw_scores = outputs[1]
+    score_type = "probability"
+    if (
+        isinstance(raw_scores, list)
+        and raw_scores
+        and isinstance(raw_scores[0], dict)
+    ):
+        class_scores = {
+            _decode_onnx_label(label): float(score)
+            for label, score in raw_scores[0].items()
+        }
+        scores = np.asarray(
+            [class_scores.get(str(label), 0.0) for label in labels],
+            dtype=np.float64,
+        )
+    else:
+        scores = np.asarray(raw_scores)
+        if scores.ndim > 1:
+            scores = scores[0]
+        if len(labels) != scores.size:
+            raise ValueError(
+                "Classical ONNX score count does not match its class labels."
+            )
+        scores = scores.astype(np.float64)
+        is_probability = (
+            np.all(np.isfinite(scores))
+            and np.all(scores >= 0)
+            and np.all(scores <= 1)
+            and np.isclose(np.sum(scores), 1.0)
+        )
+        if not is_probability:
+            score_type = "margin_confidence"
+            confidence_scores = _softmax(scores)
+            predicted_label = _decode_onnx_label(
+                np.asarray(outputs[0]).reshape(-1)[0]
+            )
+            scores = np.zeros(len(labels), dtype=np.float64)
+            if predicted_label not in labels:
+                raise ValueError(
+                    f"Unknown ONNX prediction label: {predicted_label}"
+                )
+            scores[labels.index(predicted_label)] = np.max(confidence_scores)
+            other_indices = [
+                index for index, label in enumerate(labels)
+                if label != predicted_label
+            ]
+            if other_indices:
+                remaining = 1.0 - scores[labels.index(predicted_label)]
+                scores[other_indices] = remaining / len(other_indices)
 
-    return result
+    if not np.all(np.isfinite(scores)) or np.any(scores < 0):
+        raise ValueError("Classical ONNX model returned invalid class scores.")
+    score_total = float(np.sum(scores))
+    if score_total <= 0:
+        raise ValueError("Classical ONNX model returned empty class scores.")
+    scores = scores / score_total
+
+    class_scores = {
+        str(label): float(score)
+        for label, score in zip(labels, scores)
+    }
+    prediction = max(class_scores, key=class_scores.get)
+
+    return {
+        "prediction": prediction,
+        "class_scores": class_scores,
+        "score_type": score_type,
+    }
 
 
 # --------------------------------------------------
@@ -210,47 +254,76 @@ def predict_audio(audio_path):
     audio = load_audio(audio_path)
     duration = len(audio) / SAMPLE_RATE
 
-    if MODEL_NAME in {"decision_tree", "svm"}:
-        features = extract_mfcc(audio).reshape(1, -1)
-        onnx_result = _predict_with_onnx(selected_models[0], features)
-        result = {
-            **onnx_result,
-            "model": MODEL_NAME,
-            "duration_seconds": round(duration, 3),
-            "sample_rate": SAMPLE_RATE,
+    mfcc_features = extract_mfcc(audio).reshape(1, -1)
+    spectrogram = extract_spectrogram(audio)
+    waveform_image = waveform_to_image(audio)[
+        np.newaxis, :, :, :
+    ].astype(np.float32)
+
+    model_results = {}
+    for model_name, sessions in selected_models.items():
+        if model_name in CLASSICAL_MODELS:
+            model_results[model_name] = _predict_with_onnx(
+                sessions[0],
+                mfcc_features,
+            )
+            continue
+
+        inputs = (
+            waveform_image
+            if model_name in {"custom_cnn", "transformer_cnn"}
+            else spectrogram
+        )
+        fold_probabilities = []
+        for session in sessions:
+            logits = session.run(
+                [session.get_outputs()[0].name],
+                {session.get_inputs()[0].name: inputs},
+            )[0][0]
+            fold_probabilities.append(_softmax(logits))
+
+        probabilities = np.mean(fold_probabilities, axis=0)
+        labels = ["normal", "abnormal"]
+        if probabilities.size != len(labels):
+            raise ValueError(
+                f"Unexpected class count from model {model_name}: "
+                f"{probabilities.size}"
+            )
+        model_results[model_name] = {
+            "prediction": labels[int(np.argmax(probabilities))],
+            "class_scores": {
+                labels[i]: float(probabilities[i])
+                for i in range(len(labels))
+            },
+            "score_type": (
+                "ensemble_softmax_score"
+                if len(sessions) > 1
+                else "softmax_score"
+            ),
         }
-        return result
 
-    if MODEL_NAME in {"custom_cnn", "transformer_cnn"}:
-        inputs = waveform_to_image(audio)[np.newaxis, :, :, :].astype(np.float32)
-    else:
-        inputs = extract_spectrogram(audio)
-    fold_probabilities = []
-    for session in selected_models:
-        logits = session.run(
-            [session.get_outputs()[0].name],
-            {session.get_inputs()[0].name: inputs},
-        )[0][0]
-        logits = logits - np.max(logits)
-        probabilities = np.exp(logits) / np.sum(np.exp(logits))
-        fold_probabilities.append(probabilities)
-
-    probabilities = np.mean(fold_probabilities, axis=0)
-    class_id = int(np.argmax(probabilities))
-    labels = ["normal", "abnormal"]
+    best_model = max(
+        model_results,
+        key=lambda name: max(
+            model_results[name]["class_scores"].values()
+        ),
+    )
+    best_result = model_results[best_model]
+    model_confidences = {
+        name: round(max(result["class_scores"].values()), 4)
+        for name, result in model_results.items()
+    }
 
     return {
-        "prediction": labels[class_id],
-        "model": MODEL_NAME,
+        "prediction": best_result["prediction"],
+        "model": best_model,
+        "confidence": model_confidences[best_model],
+        "model_confidences": model_confidences,
         "duration_seconds": round(duration, 3),
         "sample_rate": SAMPLE_RATE,
         "class_scores": {
-            labels[i]: round(float(probabilities[i]), 4)
-            for i in range(len(labels))
+            label: round(score, 4)
+            for label, score in best_result["class_scores"].items()
         },
-        "score_type": (
-            "ensemble_softmax_score"
-            if len(selected_models) > 1
-            else "softmax_score"
-        ),
+        "score_type": "cross_model_confidence",
     }
