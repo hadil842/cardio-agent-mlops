@@ -7,8 +7,9 @@
 body {
     font-family: Arial, sans-serif;
     background: #f3f4f6;
-
+    color: #1f2937;
     min-height: 100vh;
+    padding: 20px 0;
 
     display: flex;
     justify-content: center;
@@ -16,15 +17,11 @@ body {
 }
 
 .container {
-    width: 90%;
-    max-width: 600px;
-
+    width: 92%;
+    max-width: 760px;
     background: white;
-
     padding: 40px;
-
     border-radius: 12px;
-
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
 }
 
@@ -39,46 +36,65 @@ h1 {
     margin-bottom: 30px;
 }
 
+/* ===== Upload zone ===== */
+
 .upload-box {
     border: 2px dashed #aaa;
-
     padding: 30px;
-
     border-radius: 10px;
-
     text-align: center;
-
     margin-bottom: 20px;
+    transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.upload-box:hover {
+    border-color: #2563eb;
+    background: #f8faff;
+}
+
+/* The native input is hidden, the label acts as the clickable zone */
+#audioFile {
+    display: none;
 }
 
 .upload-box label {
-    display: block;
-
+    display: inline-block;
     font-weight: bold;
+    color: #2563eb;
+    padding: 10px 18px;
+    border: 1px solid #2563eb;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease;
+}
 
-    margin-bottom: 15px;
+.upload-box label:hover {
+    background: #2563eb;
+    color: white;
 }
 
 #fileName {
     margin-top: 15px;
-
     color: #555;
+    word-break: break-all;
 }
+
+/* ===== Buttons ===== */
 
 button {
     width: 100%;
-
     padding: 12px;
-
     margin-top: 10px;
-
     border: none;
-
     border-radius: 8px;
-
     cursor: pointer;
-
     font-size: 16px;
+    transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
 }
 
 #analyzeButton {
@@ -86,26 +102,182 @@ button {
     color: white;
 }
 
-#analyzeButton:hover {
+#analyzeButton:hover:not(:disabled) {
     background: #1d4ed8;
 }
 
 #healthButton {
     background: #e5e7eb;
+    color: #1f2937;
 }
+
+#healthButton:hover {
+    background: #d1d5db;
+}
+
+/* ===== Messages ===== */
 
 #message {
     margin-top: 20px;
-
     text-align: center;
+    color: #555;
 }
 
+/* ===== Result panel ===== */
+
 #result {
-    margin-top: 20px;
+    margin-top: 24px;
+    text-align: left;
+}
 
-    padding: 15px;
+#result:empty {
+    display: none;
+}
 
-    background: #f3f4f6;
+.result-card {
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 18px 20px;
+    margin-bottom: 14px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
 
+.result-card h3 {
+    font-size: 13px;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #6b7280;
+    margin-bottom: 12px;
+}
+
+.result-card p {
+    line-height: 1.6;
+    color: #1f2937;
+}
+
+/* Status badge */
+.result-status {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-weight: bold;
+    font-size: 14px;
+    background: #e5e7eb;
+    color: #374151;
+}
+
+.status-insufficient_evidence {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.status-confirmed,
+.status-success,
+.status-ok {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.status-error,
+.status-failed,
+.status-rejected {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+/* Key / value rows */
+.result-kv {
+    display: grid;
+    grid-template-columns: 170px 1fr;
+    gap: 10px 16px;
+    margin: 0;
+}
+
+.result-kv dt {
+    font-weight: bold;
+    color: #4b5563;
+    word-break: break-word;
+}
+
+.result-kv dd {
+    color: #111827;
+    word-break: break-word;
+    line-height: 1.5;
+}
+
+/* Lists */
+.result-list {
+    list-style: none;
+}
+
+.result-list li {
+    position: relative;
+    padding: 9px 0 9px 28px;
+    line-height: 1.5;
+    border-bottom: 1px solid #f3f4f6;
+}
+
+.result-list li:last-child {
+    border-bottom: none;
+}
+
+.result-list li::before {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 16px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #9ca3af;
+}
+
+.result-list--recommendations li::before {
+    background: #2563eb;
+}
+
+.result-list--problems li::before {
+    background: #d97706;
+}
+
+.result-list--evidence li::before {
+    background: #16a34a;
+}
+
+.result-empty {
+    color: #9ca3af;
+    font-style: italic;
+}
+
+/* Fallback: raw text or JSON inside #result */
+#result pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 16px;
     border-radius: 8px;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-x: auto;
+}
+
+/* ===== Small screens ===== */
+
+@media (max-width: 600px) {
+    .container {
+        padding: 24px 20px;
+    }
+
+    .result-kv {
+        grid-template-columns: 1fr;
+        gap: 4px;
+    }
+
+    .result-kv dd {
+        margin-bottom: 8px;
+    }
 }
