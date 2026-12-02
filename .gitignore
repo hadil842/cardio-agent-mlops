@@ -10,6 +10,8 @@ env/
 llm_server/models/
 audio_engine/data
 vector_retrieval/data
+audio_engine/mlflow_data/
+vector_retrieval/models
 # Environment variables / secrets
 .env
 .env.*
@@ -23,7 +25,7 @@ vector_retrieval/data
 *.pt
 *.pth
 *.h5
-audio_engine/mlflow_data/
+
 
 # Logs
 *.log

@@ -65,6 +65,8 @@ services:
       - "8003:8003"
     environment:
       QDRANT_URL: http://vector_db:6333
+      EMBED_MODEL_PATH: /models/all-MiniLM-L6-v2
+      HF_HUB_OFFLINE: 1
     depends_on:
       - vector_db
     restart: unless-stopped

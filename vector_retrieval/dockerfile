@@ -7,7 +7,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py retrieval.py ingest.py ./
 COPY data/ ./data/
+COPY /models/all-MiniLM-L6-v2 /models/all-MiniLM-L6-v2
+
+ENV EMBED_MODEL_PATH=/models/all-MiniLM-L6-v2
+ENV HF_HUB_OFFLINE=1
 
 EXPOSE 8003
-
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8003"]

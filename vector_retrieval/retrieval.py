@@ -7,7 +7,7 @@ from sentence_transformers import SentenceTransformer
 
 QDRANT_URL = os.getenv("QDRANT_URL", "http://vector_db:6333")
 COLLECTION_NAME = "esc_recommendations"
-MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+MODEL_PATH = os.getenv("EMBED_MODEL_PATH", "/models/all-MiniLM-L6-v2")
 
 _client = None
 _encoder = None
@@ -26,7 +26,7 @@ def get_encoder() -> SentenceTransformer:
     global _encoder
 
     if _encoder is None:
-        _encoder = SentenceTransformer(MODEL_NAME)
+        _encoder = SentenceTransformer(MODEL_PATH, local_files_only=True)
 
     return _encoder
 
