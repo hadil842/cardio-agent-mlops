@@ -53,31 +53,6 @@ async def health():
     }
 
 
-@app.post("/analyze")
-async def analyze(audio: UploadFile = File(...)):
-
-    try:
-        initial_state = await prepare_state(audio)
-        result = await graph.ainvoke(initial_state)
-
-        return {
-            "status": "success",
-            "result": result.get("final_answer"),
-            "audio_findings": result.get("audio_findings"),
-            "evidence_count": len(
-                result.get("retrieved_context", [])
-            )
-        }
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.exception("Analysis failed")
-        raise HTTPException(
-            status_code=500,
-            detail="Agent analysis failed. Check service logs.",
-        ) from exc
-
-
 async def stream_workflow(initial_state: CardioState):
 
     result_sent = False

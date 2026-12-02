@@ -1,45 +1,32 @@
-import pytest
 import numpy as np
-def normalize_audio(signal):
-    signal = np.array(signal, dtype=float)
+import soundfile as sf
 
-    if len(signal) == 0:
-        raise ValueError("Empty signal")
-
-    if not np.all(np.isfinite(signal)):
-        raise ValueError("Invalid signal")
-
-    max_value = np.max(np.abs(signal))
-
-    if max_value == 0:
-        return signal
-
-    return signal / max_value
+from audio_engine.preprocessing.audio import preprocess_audio
 
 
-def test_audio_normalization():
-    signal = [-2.0, 0.0, 2.0]
+def test_preprocess_audio_resamples_and_returns_mfcc_metadata(tmp_path):
+    source_rate = 4000
+    duration = 0.5
+    time = np.arange(int(source_rate * duration)) / source_rate
+    signal = 0.5 * np.sin(2 * np.pi * 440 * time)
+    audio_path = tmp_path / "sample.wav"
+    sf.write(audio_path, signal, source_rate)
 
-    result = normalize_audio(signal)
+    features, metadata = preprocess_audio(str(audio_path))
 
-    assert np.max(np.abs(result)) == 1.0
-
-
-def test_silent_audio():
-    signal = [0.0, 0.0, 0.0]
-
-    result = normalize_audio(signal)
-
-    assert np.all(result == 0)
-
-
-def test_empty_audio():
-    with pytest.raises(ValueError):
-        normalize_audio([])
+    assert features.shape == (13,)
+    assert np.isfinite(features).all()
+    assert metadata["sample_rate"] == 2000
+    assert metadata["duration_seconds"] == duration
+    assert metadata["n_mfcc"] == 13
 
 
-def test_audio_with_nan():
-    signal = [1.0, np.nan, 2.0]
+def test_preprocess_audio_accepts_silence(tmp_path):
+    audio_path = tmp_path / "silence.wav"
+    sf.write(audio_path, np.zeros(800), 4000)
 
-    with pytest.raises(ValueError):
-        normalize_audio(signal)
+    features, metadata = preprocess_audio(str(audio_path))
+
+    assert features.shape == (13,)
+    assert np.isfinite(features).all()
+    assert metadata["duration_seconds"] == 0.2

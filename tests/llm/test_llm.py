@@ -1,63 +1,58 @@
+import asyncio
+import json
 
 import pytest
-from unittest.mock import MagicMock
+from pydantic import ValidationError
 
-# À remplacer par les imports réels de ton projet
-from reasoning_agent.validator import validate_llm_response
+from orchestrator.agents.reasoning_agent import reasoning_agent
+from orchestrator.schemas.output import CardioOutput
 
 
-@pytest.fixture
-def valid_llm_response():
+def valid_output():
     return {
-        "audio_findings": "normal",
-        "retrieved_context": "No significant abnormality detected.",
-        "recommendation": "Clinical correlation is recommended."
+        "status": "supported",
+        "assessment": "Clinical correlation is recommended.",
+        "audio_findings": "Audio model prediction: abnormal",
+        "recommendations": ["Seek clinical evaluation."],
+        "evidence": [
+            {
+                "text": "Relevant passage",
+                "source": "guideline.pdf",
+                "page": 2,
+            }
+        ],
     }
 
 
-def test_llm_response_is_valid(valid_llm_response):
-    """La réponse du LLM respecte le format attendu."""
-    assert validate_llm_response(valid_llm_response) is True
+def test_llm_output_schema_accepts_valid_json():
+    result = CardioOutput.model_validate_json(json.dumps(valid_output()))
+
+    assert result.status == "supported"
+    assert result.evidence[0].page == 2
 
 
-def test_llm_missing_required_field():
-    """La réponse doit contenir tous les champs obligatoires."""
-    response = {
-       "audio_findings": "normal"
-    }
-
-    assert validate_llm_response(response) is False
-
-
-def test_llm_invalid_classification():
-    """La classification doit appartenir aux valeurs autorisées."""
-    response = {
-        "audio_findings": "unknown_class",
-        "class_scores": 0.95,
-        "retrieved_context": "Example explanation",
-        "recommendation": "Clinical correlation recommended."
-    }
-
-    assert validate_llm_response(response) is False
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "{not json}",
+        json.dumps({**valid_output(), "status": "diagnosed"}),
+        json.dumps({"status": "supported"}),
+    ],
+)
+def test_llm_output_schema_rejects_invalid_json_or_fields(payload):
+    with pytest.raises((ValidationError, ValueError)):
+        CardioOutput.model_validate_json(payload)
 
 
-def test_llm_invalid_confidence():
-    """La confiance doit être comprise entre 0 et 1."""
-    response = {
-        "audio_findings": "normal",
-        "class_scores": 1.5,
-        "retrieved_context": "Example explanation",
-        "recommendation": "Clinical correlation recommended."
-    }
+def test_reasoning_agent_does_not_call_llm_without_evidence():
+    result = asyncio.run(
+        reasoning_agent(
+            {
+                "audio_findings": {"prediction": "normal"},
+                "retrieved_context": [],
+            }
+        )
+    )
 
-    assert validate_llm_response(response) is False
-
-
-def test_llm_empty_response():
-    """Une réponse vide doit être rejetée."""
-    assert validate_llm_response({}) is False
-
-
-def test_llm_invalid_response_type():
-    """Une réponse qui n'est pas un dictionnaire doit être rejetée."""
-    assert validate_llm_response("This is not JSON") is False
+    assert result["final_answer"]["status"] == "insufficient_evidence"
+    assert result["final_answer"]["evidence"] == []

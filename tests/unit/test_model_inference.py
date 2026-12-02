@@ -1,46 +1,50 @@
-import pytest
+import os
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
 import numpy as np
-def validate_prediction(probabilities):
-    probabilities = np.array(probabilities)
+import onnxruntime
 
-    if probabilities.ndim != 1 or len(probabilities) == 0:
-        raise ValueError("Invalid prediction shape")
-
-    if not np.all(np.isfinite(probabilities)):
-        raise ValueError("Invalid probabilities")
-
-    if np.any(probabilities < 0) or np.any(probabilities > 1):
-        raise ValueError("Probabilities out of range")
-
-    if not np.isclose(np.sum(probabilities), 1.0):
-        raise ValueError("Probabilities must sum to 1")
-
-    return True
+with patch.dict(os.environ, {"PCG_MODEL": "resnet18"}):
+    with patch.object(onnxruntime, "InferenceSession", return_value=MagicMock()):
+        from audio_engine.inference import inference
 
 
-def test_valid_prediction():
-    probabilities = [0.2, 0.8]
+def test_onnx_prediction_decodes_label_and_class_probabilities():
+    session = MagicMock()
+    session.get_inputs.return_value = [SimpleNamespace(name="features")]
+    session.get_outputs.return_value = [
+        SimpleNamespace(name="label"),
+        SimpleNamespace(name="probabilities"),
+    ]
+    session.run.return_value = [
+        np.array([b"abnormal"]),
+        [{"normal": 0.2, "abnormal": 0.8}],
+    ]
 
-    assert validate_prediction(probabilities) is True
+    result = inference._predict_with_onnx(session, np.zeros((1, 26)))
+
+    assert result == {
+        "prediction": "abnormal",
+        "class_scores": {"normal": 0.2, "abnormal": 0.8},
+        "score_type": "probability",
+    }
+    session.run.assert_called_once()
 
 
-def test_invalid_prediction():
-    probabilities = [0.2, 0.9]
+def test_onnx_prediction_omits_scores_when_labels_do_not_match():
+    session = MagicMock()
+    session.get_inputs.return_value = [SimpleNamespace(name="features")]
+    session.get_outputs.return_value = [
+        SimpleNamespace(name="label"),
+        SimpleNamespace(name="scores"),
+    ]
+    session.get_modelmeta.return_value.custom_metadata_map = {}
+    session.run.return_value = [
+        np.array(["normal"]),
+        np.array([[0.2, 0.3, 0.5]]),
+    ]
 
-    with pytest.raises(ValueError):
-        validate_prediction(probabilities)
+    result = inference._predict_with_onnx(session, np.zeros((1, 26)))
 
-
-def test_prediction_out_of_range():
-    probabilities = [1.2, -0.2]
-
-    with pytest.raises(ValueError):
-        validate_prediction(probabilities)
-
-
-def test_prediction_with_nan():
-    probabilities = [0.5, np.nan]
-
-    with pytest.raises(ValueError):
-        validate_prediction(probabilities)
-
+    assert result == {"prediction": "normal"}

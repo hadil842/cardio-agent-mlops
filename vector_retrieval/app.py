@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from retrieval import retrieve_esc_context
+from ingest import ingest_pdfs
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("RetrivalService")
@@ -13,6 +14,7 @@ logger = logging.getLogger("RetrivalService")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
 
+    ingest_pdfs()
     logger.info("Retireval service ready")
     yield
     logger.info("Retireval service shutting down")

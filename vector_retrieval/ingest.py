@@ -1,5 +1,6 @@
 
 import hashlib
+import os
 from pathlib import Path
 
 import pymupdf
@@ -12,11 +13,10 @@ BASE_DIR = Path(__file__).resolve().parent
 PDF_DIR = BASE_DIR / "data"
 
 # Qdrant configuration
-QDRANT_URL = "http://vector_db:6333"
+QDRANT_URL = os.getenv("QDRANT_URL", "http://vector_db:6333")
 COLLECTION_NAME = "esc_recommendations"
 
-# Embedding model: produces 384-dimensional vectors
-MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+MODEL_PATH = os.getenv("EMBED_MODEL_PATH", "/models/all-MiniLM-L6-v2")
 VECTOR_SIZE = 384
 
 # Chunking configuration
@@ -101,8 +101,8 @@ def ingest_pdfs() -> None:
     client = get_client()
     create_collection_if_needed(client)
 
-    print(f"Loading embedding model: {MODEL_NAME}")
-    encoder = SentenceTransformer(MODEL_NAME)
+    print(f"Loading embedding model: {MODEL_PATH}")
+    encoder = SentenceTransformer(MODEL_PATH, local_files_only=True)
 
     total_chunks = 0
 
