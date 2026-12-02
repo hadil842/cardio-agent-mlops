@@ -86,7 +86,14 @@ def load_selected_models():
     ]
 
 
-models = load_selected_models()
+models = None
+
+
+def initialize_models():
+    global models
+    if models is None:
+        models = load_selected_models()
+    return models
 
 
 # --------------------------------------------------
@@ -199,12 +206,13 @@ def _predict_with_onnx(session, inputs):
 # --------------------------------------------------
 
 def predict_audio(audio_path):
+    selected_models = initialize_models()
     audio = load_audio(audio_path)
     duration = len(audio) / SAMPLE_RATE
 
     if MODEL_NAME in {"decision_tree", "svm"}:
         features = extract_mfcc(audio).reshape(1, -1)
-        onnx_result = _predict_with_onnx(models[0], features)
+        onnx_result = _predict_with_onnx(selected_models[0], features)
         result = {
             **onnx_result,
             "model": MODEL_NAME,
@@ -218,7 +226,7 @@ def predict_audio(audio_path):
     else:
         inputs = extract_spectrogram(audio)
     fold_probabilities = []
-    for session in models:
+    for session in selected_models:
         logits = session.run(
             [session.get_outputs()[0].name],
             {session.get_inputs()[0].name: inputs},
@@ -242,7 +250,7 @@ def predict_audio(audio_path):
         },
         "score_type": (
             "ensemble_softmax_score"
-            if len(models) > 1
+            if len(selected_models) > 1
             else "softmax_score"
         ),
     }

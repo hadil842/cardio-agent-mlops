@@ -12,6 +12,7 @@ def audio_api(monkeypatch):
     inference_package.__path__ = []
     inference_module = ModuleType("inference.inference")
     inference_module.MODEL_NAME = "test-model"
+    inference_module.initialize_models = lambda: None
     inference_module.predict_audio = lambda _: {
         "prediction": "normal",
         "model": "test-model",
