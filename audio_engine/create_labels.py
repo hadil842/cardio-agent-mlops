@@ -3,7 +3,7 @@ from pathlib import Path
 import csv
 
 # Dataset location
-DATA_DIR = Path("data/ourdataset/train")
+DATA_DIR = Path("data/train")
 
 AUDIO_EXTENSIONS = {".wav", ".flac", ".mp3", ".ogg"}
 

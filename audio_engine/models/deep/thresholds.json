@@ -1,0 +1,8 @@
+{
+  "thresholds": {
+    "custom_cnn": 0.43,
+    "resnet18": 0.47,
+    "transformer_cnn": 0.45
+  },
+  "positive_class": "abnormal"
+}

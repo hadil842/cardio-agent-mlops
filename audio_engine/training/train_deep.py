@@ -1,4 +1,4 @@
-
+# Local baseline. Final CNN models were trained with training/heartbeat_cnn_kaggle.ipynb (transfer learning, thresholds, 5-fold ONNX)
 from pathlib import Path
 import json
 import random
