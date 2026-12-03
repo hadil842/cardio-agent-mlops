@@ -16,18 +16,22 @@ async def knowledge_agent(state):
         raise ValueError("Missing audio prediction.")
 
     class_scores = findings.get("class_scores", {})
+    CLASS_TO_CLINICAL = {
+    "normal": "normal heart sounds S1 S2 without murmur",
+    "abnormal": "cardiac murmur systolic diastolic auscultation"
+    }
 
-    query = f"""
-    Heart sound classification result: {prediction}.
+    def build_query(prediction: str, class_scores: dict, top_k: int = 2) -> str:
+      concepts = [CLASS_TO_CLINICAL.get(prediction.lower())]
+      state = " ".join(dict.fromkeys(concepts))
 
-    Model class scores: {class_scores}.
+      return (
+        f"{state}. "
+        f"Interpretation and clinical significance of {prediction.lower()} heart sound, "
+        f"ESC guideline recommendations and appropriate clinical evaluation."
+    )
 
-    Find relevant information about:
-    - Interpretation of this heart sound.
-    - Possible clinical significance.
-    - Relevant ESC cardiology recommendations.
-    - Appropriate clinical evaluation.
-    """
+    query = build_query(prediction, class_scores)
     retrieval_url = os.getenv(
         "RETRIEVAL_URL",
         "http://vector-retrieval:8003",
