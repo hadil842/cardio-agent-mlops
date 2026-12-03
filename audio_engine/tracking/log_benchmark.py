@@ -89,6 +89,7 @@ def main():
 
         with mlflow.start_run(run_name=model_name):
             mlflow.set_tag("model_name", model_name)
+            mlflow.set_tag("selected_for_deployment", str(bool(row.get("selected", False))).lower())
             mlflow.set_tag("evaluation_stage", "test_set_posthoc")
             mlflow.set_tag(
                 "note",

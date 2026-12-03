@@ -4,8 +4,7 @@ scipy
 librosa
 soundfile
 scikit-learn
-torch
-torchvision
+
 fastapi
 uvicorn
 python-multipart
@@ -16,5 +15,3 @@ mlflow
 sqlalchemy>=2.0.38,<2.1
 joblib
 scikit-image
-torch
-torchvision

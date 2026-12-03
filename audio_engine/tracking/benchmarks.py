@@ -24,8 +24,13 @@ from ..training.train_deep import (
 REPORTS_DIR = PROJECT_DIR / "reports"
 CLASSICAL_MODELS = ("decision_tree", "svm")
 DEEP_MODELS = ("custom_cnn", "resnet18", "transformer_cnn")
+THRESHOLDS_FILE = DEEP_DIR / "thresholds.json"
 
 
+def _load_thresholds():
+    if THRESHOLDS_FILE.is_file():
+        return json.loads(THRESHOLDS_FILE.read_text())["thresholds"]
+    return {}
 def _decode_classical_predictions(values, class_labels):
     predictions = []
     for value in np.asarray(values).reshape(-1):
@@ -69,9 +74,9 @@ class ClassicalONNXPredictor:
 
 
 class DeepONNXPredictor:
-    def __init__(self, sessions):
+    def __init__(self, sessions, threshold=0.5):
         self.sessions = sessions
-
+        self.threshold = threshold
     def predict(self, dataset):
         loader = DataLoader(
             dataset,
@@ -95,7 +100,7 @@ class DeepONNXPredictor:
                 fold_probabilities.append(probabilities)
 
             mean_probabilities = np.mean(fold_probabilities, axis=0)
-            class_ids = np.asarray(mean_probabilities).argmax(axis=1)
+            class_ids = (mean_probabilities[:, 1] >= self.threshold).astype(int)
             predictions.extend(
                 ID_TO_LABEL[int(class_id)] for class_id in class_ids
             )
@@ -148,6 +153,7 @@ def main():
         results[name] = evaluate_model(name, predictor, features, labels)
 
     test_datasets = {}
+    thresholds = _load_thresholds()
     for name in DEEP_MODELS:
         sessions = _load_deep_model_sessions(name)
         if not sessions:
@@ -163,9 +169,9 @@ def main():
         if image_type not in test_datasets:
             test_datasets[image_type] = PCGDataset(
                 test_csv,
-                image_type=image_type,
+                image_type = "spectrogram",
             )
-        predictor = DeepONNXPredictor(sessions)
+        predictor = DeepONNXPredictor(sessions, threshold=thresholds.get(name, 0.5))
         results[name] = evaluate_model(
             name,
             predictor,
@@ -193,8 +199,11 @@ def main():
         for name, metrics in results.items()
     ]
     comparison = pd.DataFrame(rows).sort_values(
-        "f1_abnormal", ascending=False
-    )
+        ["recall_abnormal", "f1_abnormal"], ascending=False
+    ).reset_index(drop=True)
+    comparison["selected"] = comparison.index == 0
+    (REPORTS_DIR / "selected_model.json").write_text(json.dumps(
+        {"selected_model": comparison.loc[0, "model"], "criterion": "recall_abnormal"}))
 
     csv_path = REPORTS_DIR / "model_comparison.csv"
     comparison.to_csv(csv_path, index=False)

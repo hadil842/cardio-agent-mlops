@@ -6,11 +6,7 @@ import tempfile
 import os
 import logging
 
-from inference.inference import (
-    MODEL_NAME,
-    initialize_models,
-    predict_audio,
-)
+from inference.inference import predict_audio, MODEL_NAME
 
 from preprocessing.audio import preprocess_audio
 
@@ -21,7 +17,7 @@ logger = logging.getLogger("audio-engine")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    initialize_models()
+    # inference.py loads the selected model when imported.
     logger.info("Audio engine ready with model: %s", MODEL_NAME)
     yield
     logger.info("Audio engine shutting down")
@@ -91,8 +87,6 @@ async def analyze(audio: UploadFile = File(...)):
             "filename": filename,
             "prediction": prediction["prediction"],
             "model": prediction["model"],
-            "confidence": prediction.get("confidence"),
-            "model_confidences": prediction.get("model_confidences"),
             "class_scores": prediction.get("class_scores"),
             "score_type": prediction.get("score_type"),
             "duration_seconds": prediction["duration_seconds"],
